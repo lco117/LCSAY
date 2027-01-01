@@ -13,7 +13,6 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
-    QFileDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -23,10 +22,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import subtitle_looks
 from ..i18n import tr
 from .context import AppContext
 from .forms import FormBuilder, hbox
+from .pictures import pick_image
 from .screens import ScreenKeeper
+from .widgets.look_picker import LookPicker
 
 TOP_GAP = 60            # 离屏幕顶多远：字幕在下面，两边不打架
 
@@ -59,6 +61,11 @@ class SubtitlePanel(QFrame):
         note = QLabel(tr("拖标题挪开面板；字幕本身也能拖。"), self)
         note.setProperty("role", "hint")
         column.addLayout(hbox(head, 12, note, -1))
+
+        self.looks = LookPicker(lambda: ctx.tokens, self)
+        self.looks.picked.connect(self._apply)
+        self.looks.show_current(subtitle_looks.current(ctx.settings))
+        column.addWidget(self.looks)
 
         sides = QHBoxLayout()
         sides.setSpacing(28)
@@ -195,11 +202,11 @@ class SubtitlePanel(QFrame):
             self._sync_source_switch()
         if key in ("subtitle_background", "subtitle_image"):
             self._show_background_rows()
+        if key in subtitle_looks.LOOK_KEYS:
+            self.looks.show_current(subtitle_looks.current(self.ctx.settings))
 
     def _choose_image(self) -> None:
-        path, _filter = QFileDialog.getOpenFileName(
-            self, tr("选择背景图片"), self.ctx.settings.subtitle_image,
-            tr("图片") + " (*.png *.jpg *.jpeg *.bmp *.webp)")
+        path = pick_image(self.ctx, self, self.ctx.settings.subtitle_image)
         if path:
             self.ctx.settings.subtitle_image = path
             self.ctx.schedule_save()
@@ -217,6 +224,8 @@ class SubtitlePanel(QFrame):
         self.ctx.schedule_save()
         for key in changed:
             self.ctx.settings_changed.emit(key)
+        # 点的就是正在用的那套：什么都没变，但按钮已经被点得弹起来了
+        self.looks.show_current(subtitle_looks.current(s))
 
     def _reset_style(self) -> None:
         """恢复默认样式（位置也回到默认的屏幕中间偏下）；还没点保存，取消仍能退回打开时的样子。"""

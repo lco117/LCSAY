@@ -8,14 +8,16 @@
 #
 # 改这里的版本 → 必须重新生成 lock（scripts/gen_requirements_lock.ps1），
 # 否则 CI 装到的仍是 lock 里那些旧版本。
-transcribe-cpp==0.4.2
+transcribe-cpp==0.6.0
 numpy==2.5.5
 onnxruntime==1.32.0
 sounddevice==0.5.6
 # 系统声音（WASAPI 回环）采集：sounddevice 拿不到 loopback 设备枚举
-PyAudioWPatch==0.2.12.9
+PyAudioWPatch==0.2.12.9 ; sys_platform == "win32"
 httpx==0.29.0
 python-osc==1.10.3
+# OSCQuery 的 mDNS 广播（LGPL-2.1-or-later，动态链接）
+zeroconf==0.154.1
 # 更新包的后量子签名验证（ML-DSA-87，纯 Python 单文件，只验不签）
 mldsa==1.0.1
 # 简繁转换（台湾正体 + 用词）
@@ -27,12 +29,14 @@ PySide6-Essentials==6.12.1
 # SteamVR 叠加层（pyopenvr，BSD；只在开了 VR 功能时才导入）
 openvr==2.12.1401
 # 朗读：Windows 自带语音（WinRT 绑定，MIT；只在开了朗读功能时才导入）
-winrt-runtime==4.2.1
-winrt-Windows.Foundation==4!10.0.28000.2957
-winrt-Windows.Foundation.Collections==4!10.0.28000.2957
-winrt-Windows.Media.Control==4!10.0.28000.2957
-winrt-Windows.Media.SpeechSynthesis==4!10.0.28000.2957
-winrt-Windows.Storage.Streams==4!10.0.28000.2957
+winrt-runtime==4.2.1 ; sys_platform == "win32"
+winrt-Windows.Foundation==4!10.0.28000.2957 ; sys_platform == "win32"
+winrt-Windows.Foundation.Collections==4!10.0.28000.2957 ; sys_platform == "win32"
+winrt-Windows.Media.Control==4!10.0.28000.2957 ; sys_platform == "win32"
+winrt-Windows.Media.SpeechSynthesis==4!10.0.28000.2957 ; sys_platform == "win32"
+winrt-Windows.Storage.Streams==4!10.0.28000.2957 ; sys_platform == "win32"
 # 朗读的在线引擎：Edge（LGPL-3.0 / MIT）与它的 MP3 解码（MIT）
 edge-tts==7.4.2
 miniaudio==1.73
+# 会话历史的录音压缩（BSD-3-Clause，内含 LGPL 的 libsndfile，独立 DLL）
+soundfile==0.14.0

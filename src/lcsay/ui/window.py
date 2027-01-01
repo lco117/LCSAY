@@ -21,8 +21,17 @@ import os
 import time
 from ctypes import wintypes
 
-from PySide6.QtCore import QEvent, QPoint, QSize, Qt, Signal
-from PySide6.QtGui import QCursor, QMouseEvent, QPixmap
+from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import (
+    QColor,
+    QCursor,
+    QFontMetrics,
+    QMouseEvent,
+    QPainter,
+    QPaintEvent,
+    QPixmap,
+    QResizeEvent,
+)
 from PySide6.QtWidgets import (
     QAbstractButton,
     QHBoxLayout,
@@ -34,7 +43,7 @@ from PySide6.QtWidgets import (
 
 from ..i18n import tr
 from . import icons
-from .theme import Tokens
+from .theme import Tokens, current_tokens
 
 log = logging.getLogger("ui.window")
 
@@ -250,6 +259,29 @@ class FramelessWindow(QWidget):
         super().mouseDoubleClickEvent(event)
 
 
+class SearchButton(QPushButton):
+    """样子像输入框的按钮：左边放大镜和文字，右边一个小框写快捷键。点开设置搜索。"""
+
+    KEYS = "Ctrl+K"
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        super().paintEvent(event)
+        t = current_tokens()
+        font = self.font()
+        font.setPixelSize(11)
+        width = QFontMetrics(font).horizontalAdvance(self.KEYS) + 12
+        chip = QRectF(self.width() - width - 5.5, (self.height() - 18) / 2 + 0.5, width, 17)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QColor(t.border))
+        painter.setBrush(QColor(t.surface))
+        painter.drawRoundedRect(chip, 4, 4)
+        painter.setPen(QColor(t.dim))
+        painter.setFont(font)
+        painter.drawText(chip, Qt.AlignmentFlag.AlignCenter, self.KEYS)
+        painter.end()
+
+
 class TitleBar(QWidget):
     """40 px 高的自绘标题栏：侧边栏开合 + 图标 + 标题 + 主题切换 + 最小化/最大化/关闭。"""
 
@@ -258,6 +290,7 @@ class TitleBar(QWidget):
     search_clicked = Signal()
 
     HEIGHT = 40
+    SEARCH_WIDTH = (150, 360)                 # 搜索框最窄、最宽
 
     def __init__(self, window: FramelessWindow, title: str, icon: QPixmap | None,
                  tokens: Tokens, theme_text: str) -> None:
@@ -295,16 +328,13 @@ class TitleBar(QWidget):
         row.addStretch(1)
 
         self.setProperty("desktopOnly", True)  # VR 里不许拖窗口、最小化、关闭
-        #: 样子像输入框的按钮：点开设置搜索
-        self.search_button = QPushButton(self)
+        #: 不进布局：要对着整条标题栏居中，见 `_place_search`
+        self.search_button = SearchButton(self)
         self.search_button.setProperty("desktopOnly", False)
         self.search_button.setObjectName("SearchButton")
         self.search_button.setFixedHeight(28)
-        self.search_button.setMinimumWidth(190)
         self.search_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.search_button.clicked.connect(self.search_clicked)
-        row.addWidget(self.search_button)
-        row.addSpacing(2)
         self.theme_button = QPushButton(self)            # 只有图标，现在是什么主题放在提示里
         self.theme_button.setToolTip(theme_text)
         self.theme_button.setAccessibleName(theme_text)
@@ -339,7 +369,7 @@ class TitleBar(QWidget):
         self.sidebar_button.setIcon(icons.icon("expand" if self._collapsed else "collapse",
                                                t.dim, 18, 1.8, ratio))
         self.sidebar_button.setIconSize(QSize(18, 18))
-        self.search_button.setText(f"  {tr('搜索设置')}    Ctrl+K")
+        self.search_button.setText(f"  {tr('搜索设置')}")
         self.search_button.setIcon(icons.icon("search", t.dim, 14, 2.0, ratio))
         icon_name = "moon" if t.is_dark else "sun"
         self.theme_button.setIcon(icons.icon(icon_name, t.dim, 15, 2.0, ratio))
@@ -352,6 +382,27 @@ class TitleBar(QWidget):
             color = "#ffffff" if hovered else t.dim
             button.setIcon(icons.icon(glyph, color, 12, 1.2, ratio))
         self.max_button.setToolTip("")
+
+    def _place_search(self) -> None:
+        """在标题栏正中；窗口窄时让开左边的标题和右边的按钮，先缩短，再往旁边挪。"""
+        left = self.title_label.geometry().right() + 14
+        right = self.theme_button.x() - 12
+        low, high = self.SEARCH_WIDTH
+        middle = self.width() // 2
+        width = max(low, min(high, self.width() * 2 // 5, 2 * min(middle - left, right - middle)))
+        width = max(0, min(width, right - left))          # 标题实在太长：宁可更窄，不压到按钮
+        x = max(left, min(middle - width // 2, right - width))
+        self.search_button.setGeometry(x, (self.HEIGHT - 28) // 2, width, 28)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._place_search()
+
+    def event(self, event: QEvent) -> bool:
+        done = super().event(event)
+        if event.type() == QEvent.Type.LayoutRequest:      # 标题的字变了
+            self._place_search()
+        return done
 
     def eventFilter(self, watched, event) -> bool:
         kind = event.type()

@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QCoreApplication, QPoint, Qt
 
 from lcsay.i18n import current_language, set_language
 from lcsay.pin_model import (
@@ -173,6 +173,15 @@ def test_untranslated_does_not_take_the_next_translation(win):
     win.finish_caption("下一句")
     win.set_translation("next translated")
     assert [r.dst for r in win.rows] == ["", "next translated"]
+
+
+def test_a_line_without_a_preview_shows_as_soon_as_it_ends(win):
+    """很短的句子来不及预览就说完了：原文当场出现，不等译文回来。"""
+    assert win.finish_caption("") is None and win.rows == []
+    win.finish_caption("Yes.", 7)
+    assert [(r.src, r.kind, r.line) for r in win.rows] == [("Yes.", "normal", 7)]
+    win.set_translation("是的。", {"src": "Yes."})
+    assert [(r.src, r.dst) for r in win.rows] == [("Yes.", "是的。")]
 
 
 def test_translation_pairs_by_source_even_out_of_order(win):
@@ -369,3 +378,45 @@ def test_speaker_label_finds_its_rows_by_history_line():
     feed.set_translation("one", {"src": "第一句。", "line": 7})
     assert feed.set_speaker("第一句。第二句。", "声音 1", "#fff", 7)
     assert [(r.speaker, r.dst) for r in feed.rows] == [("声音 1", "one"), ("声音 1", "")]
+
+
+def test_long_history_is_not_measured_again_for_every_new_word(win, monkeypatch, qtbot):
+    """以前每来几个新字就把所有历史行重新折行，四百句时说一句话界面要忙一百多毫秒。"""
+    from lcsay.ui.pin_window import PinDelegate
+
+    for i in range(120):
+        win.feed.add_row(f"第 {i} 句", "a line of history")
+    win.show()
+    qtbot.waitUntil(lambda: all(row.measured for row in win.feed.rows))
+    measured: list[str] = []
+    real = PinDelegate._parts
+    monkeypatch.setattr(PinDelegate, "_parts", lambda self, row, width, first: (
+        measured.append(row.src), real(self, row, width, first))[1])
+    asked: list[int] = []                    # 数 tall：sizeHint 由 Qt 调，换掉了它也不走新的
+    tall = PinDelegate.tall
+    monkeypatch.setattr(PinDelegate, "tall", lambda self, row, width, first: (
+        asked.append(row.uid), tall(self, row, width, first))[1])
+    win.update_caption("你好", "")
+    QCoreApplication.processEvents()
+    assert len(set(asked)) == 121                           # 多了一行，要重排
+    measured.clear()
+    asked.clear()
+    win.update_caption("你好，", "今天")                     # 还是一行：只重画这一行
+    QCoreApplication.processEvents()
+    assert "你好，" in measured and len(set(asked)) <= 40    # 看得见的那几行，不是全部
+    measured.clear()
+    win.update_caption("今天说了很长很长的一句话，" * 12, "")   # 折成了好几行
+    QCoreApplication.processEvents()
+    last = win.list.visualRect(win.feed.index(120, 0))
+    assert last.height() == win.feed.rows[-1].measured[1] > 3 * win.pin_style.line_height
+    assert last.top() == win.list.visualRect(win.feed.index(119, 0)).bottom() + 1
+    assert "第 5 句" not in measured                        # 早先的句子没有重新折行
+
+
+def test_new_style_measures_every_line_again(win):
+    win.feed.add_row("一句话", "a line")
+    width = win.row_width()
+    before = win._delegate().tall(win.feed.rows[0], width, True)
+    win.pin_style.font_size, win.pin_style.line_height = 28, 60
+    win._apply_view()
+    assert win._delegate().tall(win.feed.rows[0], width, True) > before

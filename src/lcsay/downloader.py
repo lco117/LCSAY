@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import os
+import tarfile
 import threading
 import urllib.error
 import urllib.request
@@ -178,9 +179,36 @@ def _check_member_name(name: str) -> None:
         raise UnsafeArchive(f"zip 内含路径穿越：{name}")
 
 
+def _extract_tar(path: Path, dest: Path, *, max_total_bytes: int, max_entries: int) -> None:
+    """tar.gz（llama.cpp 的 Linux 包）：先整体校验再解压。
+
+    里面有软链接（libllama.so -> libllama.so.1），指到 dest 外面的、设备文件之类由
+    `data` 过滤器拒绝；它也保留可执行位。
+    """
+    try:
+        with tarfile.open(path, "r:gz") as archive:
+            members, total = [], 0
+            for info in archive:                # 边读边数，不先把整个目录读进来
+                members.append(info)
+                total += info.size
+                if len(members) > max_entries:
+                    raise UnsafeArchive(f"压缩包条目过多（超过 {max_entries}）")
+                if total > max_total_bytes:
+                    raise UnsafeArchive(f"压缩包解开超过 {max_total_bytes} 字节")
+                _check_member_name(info.name)
+                tarfile.data_filter(info, str(dest))
+            archive.extractall(dest, members=members, filter="data")
+    except tarfile.TarError as exc:
+        raise UnsafeArchive(f"压缩包不安全或已损坏：{exc}") from exc
+
+
 def safe_extract(path: Path, dest: Path, *, max_total_bytes: int,
                  max_entries: int = 20000) -> None:
     """先整体校验再解压；解压后每个落点还要二次确认在 dest 之内。"""
+    if path.name.endswith(".tar.gz"):
+        _extract_tar(path, dest.resolve(), max_total_bytes=max_total_bytes,
+                     max_entries=max_entries)
+        return
     validate_zip(path, max_total_bytes=max_total_bytes, max_entries=max_entries)
     dest = dest.resolve()
     with zipfile.ZipFile(path) as archive:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication,
@@ -21,6 +23,7 @@ from ..history.player import PlayerBar
 from ..history.setup_view import SetupView
 from ..history.transfer import ask_export, ask_import
 from ..history.voices_view import VoicesView
+from ..widgets.finder import RowFlash, alive
 from . import WIDE_MAX_W, Page, PageSpec
 
 #: 录着的时候页面最多这么久重画一次
@@ -109,9 +112,33 @@ class HistoryPage(Page):
             self.show_view(self.setup)
             self.setup.to_top()
 
-    def open_session(self, sid: str) -> None:
+    def reveal(self, target: QWidget) -> bool:
+        """设置都在「记录设置」那一层：先翻过去，再滚到那一项圈出来。"""
+        if not self.setup.isAncestorOf(target):
+            return super().reveal(target)
+        self.show_view(self.setup)
+        if not target.isVisibleTo(self):
+            return False
+        QTimer.singleShot(0, self, lambda: self._flash_setting(target))
+        return True
+
+    def _flash_setting(self, target: QWidget) -> None:
+        inner = self.setup.area.widget()
+        if inner is None or not alive(target):
+            return
+        for old in inner.findChildren(RowFlash):
+            old.deleteLater()
+        self.setup.area.ensureWidgetVisible(target, 0, self.setup.area.viewport().height() // 3)
+        RowFlash(target, inner)
+
+    def search_for(self, text: str) -> None:
+        """回到会话列表，搜这几个字。"""
+        self.show_view(self.sessions)
+        self.sessions.search.setText(text)
+
+    def open_session(self, sid: str, search: str = "") -> None:
         self._show(self.chat)
-        self.chat.open(sid)
+        self.chat.open(sid, search)
 
     def refresh(self) -> None:
         view = self.stack.currentWidget()
@@ -187,7 +214,7 @@ class HistoryPage(Page):
             dialog.deleteLater()
 
     def _transfer(self, data: dict) -> None:
-        exporting = data.get("what") == "export"
+        exporting = data.get("what") != "import"        # 导出包，或者存成网页
         state = data.get("state")
         if state == "progress":
             dialog = self._progress_dialog(
@@ -204,6 +231,10 @@ class HistoryPage(Page):
         elif data.get("cancelled"):
             self.ctx.flash(tr("已取消导出") if exporting else
                            tr("已取消导入，已导入 {n} 场", n=data.get("imported", 0)))
+        elif data.get("what") == "page":
+            path = str(data.get("path", ""))
+            self.ctx.offer(tr("网页已存好：{name}", name=Path(path).name), tr("打开"),
+                           lambda: self.ctx.open_path(path))
         elif exporting:
             self.ctx.flash(tr("已导出 {n} 场到 {name}", n=data.get("count", 0),
                               name=data.get("name", "")))

@@ -146,6 +146,7 @@ def _isolated_history(monkeypatch, tmp_path_factory):
 
     monkeypatch.setattr(history_store, "history_dir", sandbox)
     monkeypatch.setattr(journal, "history_dir", sandbox)
+    monkeypatch.setattr(journal, "WRITE_WAIT_S", 10.0)      # CI 的硬盘慢：写完再往下断言
 
 
 @pytest.fixture(autouse=True)

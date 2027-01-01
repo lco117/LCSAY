@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -20,6 +22,7 @@ from .theme import Tokens, set_accent, set_current_tokens, tokens_for
 
 if TYPE_CHECKING:
     from ..engine import Engine
+    from ..squeeze import SqueezeTask
     from ..telemetry import Telemetry
     from .avatar_link import AvatarLinkController
     from .board_ctl import BoardController
@@ -69,6 +72,10 @@ class AppContext(QObject):
     wizard_requested = Signal()
     #: 跳到某一页（首页状态点）：参数是 PageSpec.key，可带「/子视图」
     navigate = Signal(str)
+    #: 跳到某一项设置并圈出来：(页面键, 卡片标题或开关上的字)；页面键 `finder` = 打开搜索框
+    show_setting = Signal(str, str)
+    #: 把这句话放进首页的打字框，改了再发
+    edit_requested = Signal(str)
     update_check_requested = Signal()
     #: 后台更新的一句状态（已翻译好；空串 = 没有在进行的更新），关于页显示
     update_status = Signal(str)
@@ -79,6 +86,8 @@ class AppContext(QObject):
     offered = Signal(str, str, object)
     #: 页面之外改了某个设置（悬浮条右键关掉、托盘、热键…）：表单据此把控件刷回来
     settings_changed = Signal(str)
+    #: 打字框的「不翻译」开了 / 关了
+    type_raw_changed = Signal(bool)
     saved = Signal()
     #: 切了场景，一批设置一起换了：自己填内容的控件（声音下拉、规则）整个重填
     scene_applied = Signal()
@@ -107,6 +116,7 @@ class AppContext(QObject):
         self.subtitle: SubtitleController | None = None
         #: 音效包（第一次用到才建，由 ui.app 挂上取用函数）；页面据此查播放进度
         self.soundpad: Callable[[], Any] | None = None
+        self.type_raw = False                     # 打字框「不翻译」；不存盘，重开软件就是翻译
         self.typed: list[str] = []                # 打字说话最近打过的几句（不落盘）
         self.session: SessionStore | None = None
         self.health: StatusController | None = None
@@ -118,6 +128,7 @@ class AppContext(QObject):
         self.vr: VrController | None = None
         self.telemetry: Telemetry | None = None
         self.closing = False
+        self.squeezing: SqueezeTask | None = None   # 正在压缩旧录音；换语言重建页面时接着用
         #: 正在预览扬声器窗口的样式（扬声器页的按钮开，离开页面就关）
         self.speaker_preview = False
         #: 这一次预览从什么时候开始：示例句子的时间戳照它算，不会一秒一变
@@ -129,7 +140,8 @@ class AppContext(QObject):
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(SAVE_DEBOUNCE_MS)
-        self._save_timer.timeout.connect(self.save_now)
+        self._save_timer.timeout.connect(self._save_in_background)
+        self._writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="settings-save")
         #: 落盘前各页把自己控件里的值写回 settings（FormBuilder 已经实时写，这里给特殊控件用）
         self._collectors: list[Callable[[Settings], None]] = []
 
@@ -151,12 +163,8 @@ class AppContext(QObject):
             self._save_timer.start()
 
     def save_now(self) -> None:
-        self._save_timer.stop()
-        for collector in list(self._collectors):
-            try:
-                collector(self.settings)
-            except Exception as exc:            # noqa: BLE001 - 一页出错不该拖垮保存
-                log.info("收集设置失败：%s", exc)
+        """马上写进硬盘才返回：退出、重启、测速之前这类不能丢的时候用。"""
+        self._collect()
         try:
             self.settings.normalize()
             self.settings.save()
@@ -164,6 +172,33 @@ class AppContext(QObject):
             log.warning("保存配置失败：%s", exc)
             return
         self.saved.emit()
+
+    def _save_in_background(self) -> None:
+        """防抖到点：内容当场定格，写盘交给后台线程，硬盘忙也不卡界面。"""
+        self._collect()
+        try:
+            self.settings.normalize()
+            write = self.settings.snapshot()
+        except Exception as exc:                # noqa: BLE001
+            log.warning("保存配置失败：%s", exc)
+            return
+
+        def work() -> None:
+            try:
+                write()
+            except Exception as exc:            # noqa: BLE001
+                log.warning("保存配置失败：%s", exc)
+
+        self._writer.submit(work)
+        self.saved.emit()                       # 订阅方读的是内存里的设置，不用等写完
+
+    def _collect(self) -> None:
+        self._save_timer.stop()
+        for collector in list(self._collectors):
+            try:
+                collector(self.settings)
+            except Exception as exc:            # noqa: BLE001 - 一页出错不该拖垮保存
+                log.info("收集设置失败：%s", exc)
 
     # ---------- 主题 ----------
     def _watch_system_theme(self) -> None:
@@ -211,6 +246,12 @@ class AppContext(QObject):
     # ---------- 其它 ----------
     def open_path(self, path) -> None:
         """用系统默认程序打开文件或文件夹。"""
+        if sys.platform == "linux":
+            from ..linux.desktop import open_target
+
+            if not open_target(str(path)):
+                self.flash("打开失败：xdg-open")
+            return
         try:
             os.startfile(str(path))
         except Exception as exc:                # noqa: BLE001
@@ -218,6 +259,11 @@ class AppContext(QObject):
             self.flash(f"打开失败：{exc}")
 
     # ---------- 状态栏 ----------
+    def set_type_raw(self, on: bool) -> None:
+        if on != self.type_raw:
+            self.type_raw = on
+            self.type_raw_changed.emit(on)
+
     def flash(self, text: str) -> None:
         self.status.emit(str(text or ""))
 

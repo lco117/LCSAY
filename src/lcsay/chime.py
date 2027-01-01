@@ -136,7 +136,10 @@ class Chime:
 
     def _play(self) -> None:
         s = self._settings()
-        volume = max(0.05, min(1.0, float(getattr(s, "send_sound_volume", 0.5))))
+        loud = float(getattr(s, "send_sound_volume", 0.5))
+        if loud <= 0:                       # 音量图标点成了静音
+            return
+        volume = max(0.05, min(1.0, loud))
         pcm = self._pcm(str(getattr(s, "send_sound_file", "") or ""))
         opened = []
         for device in self.targets():

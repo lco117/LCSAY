@@ -28,12 +28,14 @@ from __future__ import annotations
 
 import logging
 import queue
+import re
 import threading
 import time
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from typing import Any
 
 import numpy as np
 
@@ -59,6 +61,19 @@ LOST_GROWTH = 1.25
 RESCUE_TRIES = 3
 #: 切开时，后半句的开头和切开前的预览至少有这么长一段相同，才算认出来过（算法同上）
 SHARED_MIN_WEIGHT = 2.0
+#: 识别跟不上时排着队的声音再多，也不当成这么久以前说的
+SAID_AGO_MAX_S = 30.0
+#: 记最近这么多份识别结果各是什么语言：一句话切成几半、加上预览，也到不了这么多
+HEARD_KEEP = 24
+#: 在句号处切开时，前半句至少这么长：只有一声「嗯。」不值得单独一行
+STOP_MIN_S = 1.5
+#: 同上：切点附近最多试几处；切开后前半段认出的字和原来的至少这么像，才算切准了
+STOP_TRIES, STOP_SAME = 3, 0.85
+#: 句子说完了的标点。英文的点后面要有空格：小数、网址里的不算，「Mr.」这类缩写也不算
+_STOP = re.compile(r"[。！？!?]+[」』”’\"')）]*"
+                   r"|(?<=\w\w)(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bDr)\.(?!\.)[”’\"')]*(?=\s|$)")
+#: 半句的停顿：一直说不停、又没有句号时退而求其次
+_CLAUSE = re.compile(r"[，、；：;:]+|,(?=\s)")
 #: 比说话声低这么多就算安静
 SILENCE_BELOW_DB = 30.0
 #: 两段字有这么大比例对得上，就算说的是同一句（唱歌时每遍认出来的都不太一样，不能太严）
@@ -72,6 +87,13 @@ SPLIT_MIN_NEW = 4.0
 SPLIT_MAX_SHARED = 0.35
 #: 每边不重复的三字组合至少占这么多（少了就是在绕圈重复）
 SPLIT_MIN_VARIED = 0.75
+#: 分开后有一边只是应声：说话的那边认出的内容至少有混着认时的这么多，才敢只留他那边
+SPLIT_KEEP = 0.8
+#: 应声用的字和写法（整段全是这些才算，「啊，对」不算）
+SOUND_CHARS = frozenset("哦噢喔嗷啊呀嗯唔呃额诶欸哎唉哈呵嘿嘻哼哇呜哟嚯"
+                        "うんあおえへはふわぁぉぇっーウンアオエヘハフワァォェッ아어오음와하흠우ㅋㅎ")
+SOUND_RUNS = (r"u+h+|u+m+|m{2,}|h+m+|m+h+m+|a+h+|a{2,}|o+h+|o{2,}|e+h+|h+u+h+|(?:ha)+h*"
+              r"|(?:he){2,}h*|w+o+w+|w+o+a+h*|a+w+|u+g+h+")
 
 
 def longest_common_prefix(a: str, b: str) -> str:
@@ -99,6 +121,13 @@ def shared_tail(before: str, text: str) -> str:
     return best
 
 
+def only_sounds(text: str) -> bool:
+    """只是「哦哦」「啊啊」、uh-huh、哈哈这类应声，没说出话来。"""
+    words = re.findall(r"[a-z]+|[^\W_a-z]", text.casefold())
+    return bool(words) and all(word in SOUND_CHARS or re.fullmatch(SOUND_RUNS, word)
+                               for word in words)
+
+
 def weight_of(run: str) -> float:
     """这一段有多少内容：一个汉字、假名、韩文算 1，拼音文字一个字母算 0.4。"""
     return sum(1.0 if ord(ch) >= 0x1100 else 0.4 for ch in run)
@@ -115,6 +144,17 @@ def opening_gone(before: str, now: str) -> bool:
     """`before` 开头那句在 `now` 里整段找不着了（`now` 从 `before` 后面的话开始，或者全换了）。"""
     gone = before[:len(before) - len(shared_tail(before, now))]
     return weight_of(gone) >= LOST_MIN_WEIGHT and likeness(now, gone) < SAME_WORDS
+
+
+def inner_stops(text: str, marks: re.Pattern[str] = _STOP) -> list[int]:
+    """`text` 中间哪几处说完了一句（标点后面的位置），后面还得有话。从后往前排。"""
+    return [m.end() for m in marks.finditer(text) if letters_of(text[m.end():])][::-1]
+
+
+def ends_sentence(text: str) -> bool:
+    """最后停在句号、问号、感叹号上。"""
+    text = text.rstrip()
+    return any(m.end() == len(text) for m in _STOP.finditer(text))
 
 
 def contains_most(text: str, run: str) -> bool:
@@ -197,6 +237,11 @@ class RollingConfig:
     hold_from_ms: float = 0.0
     #: 预览里认出来过的一句话在定稿里整个没了时，切开重新识别把它找回来（扬声器通道）
     rescue_lost: bool = False
+    #: 一句攒到这么多秒还没断（0 = 不管）：里面已经说完的句子在句号处切出去
+    long_s: float = 0.0
+    #: 同时，停顿时只要停在句号上就定稿，不再听语气。几个人轮流接话时语气总像没说完，会越攒越长；
+    #: 只有我一个人说话时（麦克风）照旧听：停下来想词，识别也会先补一个句号
+    trust_stop: bool = True
 
 
 class RollingStreamASR:
@@ -214,11 +259,14 @@ class RollingStreamASR:
         #: 可选：(定稿的音频) → 按方向分开的两个人；没有人抢话时返回空表
         self.split: Callable[[np.ndarray], list[Voice]] | None = None
         self.final_pan: float | None = None     # 分开识别的这一句在哪边；没分开是 None
+        self.final_lang = ""                    # 识别模型说这一句是什么语言（zh / en …），没说是空
+        self._heard: dict[str, str] = {}        # 最近几次识别结果各是什么语言
         #: 定稿的这一句到第几个采样点为止（从开始听算起，和 `fed` 同一把尺）
         self.final_end = 0
         self.fed = 0                            # 一共喂进来多少采样点（含来不及处理丢掉的）
         self._after = 0                         # 窗口之后还有多少采样点（切给后半句的、裁掉的静音）
         self.final_more = False                 # 后面还有同时说话的另一个人的一句
+        self.final_cut = False                  # 这一句是从中间切出来的，后半截还在窗口里接着认
         self.splits = 0                         # 分开识别成功的次数
         self._holding = False     # 这次停顿它说还没说完
         self._asked = False       # 这次停顿已经问过了
@@ -264,6 +312,9 @@ class RollingStreamASR:
         #: 接连两次预览都认出来的字：(只留文字和数字的一段, 当时窗口有多长)
         self._seen: list[tuple[str, int]] = []
         self.rescued = 0          # 定稿时丢了、又切开找回来的次数
+        self._stops_tried: set[str] = set()     # 这一窗里试过、没切成的句号（到那儿为止的字）
+        self.stop_cuts = 0        # 说得太长、在句号处切开的次数
+        self.stop_ends = 0        # 说得太长、停在句号上就定稿（不听语气）的次数
         self.skipped = 0          # 抢不到会话锁而跳过的轮数（正式识别优先）
         self.idle_skips = 0       # 没有新人声、省掉的预览轮数
         self.infer_total = 0.0
@@ -462,6 +513,7 @@ class RollingStreamASR:
         self._asked = self._holding = False
         self._probs = []
         self._seen = []
+        self._stops_tried.clear()
 
     def _discard(self) -> None:
         """这一窗没有定稿就清掉：告诉别处，给它攒的东西别算到下一句头上。"""
@@ -486,7 +538,10 @@ class RollingStreamASR:
                     if self._silence_commit():
                         next_at = time.monotonic() + step
                         continue
-                if time.monotonic() < next_at and self._cut_at < 0:     # 要切开就别等下一轮
+                # 要切开就别等下一轮；刚才卡住过、积压的声音正一口气进来时，窗口满了就先认，
+                # 不然全攒成一句
+                full = self._ring_samples > self.cfg.max_window_s * SAMPLE_RATE
+                if time.monotonic() < next_at and self._cut_at < 0 and not full:
                     continue
                 self._since_pass = 0
                 self._pass()
@@ -534,7 +589,14 @@ class RollingStreamASR:
             return True
         if self.cfg.rescue_lost and not final:
             self._remember(self._prev, text)
+        before = self._prev
         self._show(text)
+        if not final and self._is_long():
+            # 两次预览都认到了句号后面的话，这个句号才算定下来
+            settled = longest_common_prefix(before, text)
+            stops = [at for at in inner_stops(text)
+                     if weight_of(letters_of(settled[at:])) >= SHARED_MIN_WEIGHT]
+            self._cut_after(audio, text, stops)
         return True
 
     def _transcribe(self, window: np.ndarray, final: bool = False) -> str | None:
@@ -547,9 +609,10 @@ class RollingStreamASR:
                 if got is None:
                     self.skipped += 1
                     return None
-                text = (got.text or "").strip()
             else:
-                text = (self._asr.transcribe(window).text or "").strip()
+                got = self._asr.transcribe(window)
+            text = (got.text or "").strip()
+            self._note_lang(text, getattr(got, "language", None))
         except Exception:  # noqa: BLE001
             return None
         self.last_infer_ms = (time.time() - t0) * 1000.0
@@ -559,6 +622,16 @@ class RollingStreamASR:
         self.passes += 1
         return text
 
+    def _note_lang(self, text: str, language: object) -> None:
+        """记下这份结果是什么语言。定稿可能是前几次里的某一次、也可能切成了几半，按文字找回来。"""
+        if text and isinstance(language, str) and language:
+            if len(self._heard) >= HEARD_KEEP:
+                self._heard.pop(next(iter(self._heard)))
+            self._heard[text] = language
+
+    def heard_lang(self, text: str) -> str:
+        return self._heard.get(text.strip(), "")
+
     def _show(self, text: str) -> None:
         stable = longest_common_prefix(self._prev, text) if self._prev else ""
         self._prev = text
@@ -566,6 +639,64 @@ class RollingStreamASR:
         self._hyp_at = self._ring_samples
         if self.on_partial is not None:
             self.on_partial(stable, text[len(stable):])
+
+    # ---------- 说得太长：在句号处切开 ----------
+    def _is_long(self) -> bool:
+        spoken = self._ring_samples / SAMPLE_RATE - self._silence_run_ms / 1000.0
+        return 0.0 < self.cfg.long_s <= spoken
+
+    def _cut_after(self, audio: np.ndarray, text: str, stops: list[int]) -> bool:
+        """在 `stops`（`text` 里的位置，先试前面的）中的一处把 `audio` 切成两句。
+
+        识别结果不带时间：先按字数估计那个句号在哪一刻，再到附近的安静处试切，前半段单独认
+        出来的字和原来一样才算切准。切不准的记下来不再试，每试一处要多识别一遍。
+        """
+        floor = int(self.cfg.min_decode_ms * SAMPLE_RATE / 1000)
+        quiet: list[int] | None = None
+        for stop in stops:
+            want = letters_of(text[:stop])
+            if not want or want in self._stops_tried:
+                continue
+            guess = self._moment(audio, weight_of(want) / weight_of(letters_of(text)))
+            if guess < STOP_MIN_S * SAMPLE_RATE:
+                continue
+            if quiet is None:
+                quiet = quiet_points(audio, floor, audio.size)
+            low, high = 0, audio.size
+            for _ in range(STOP_TRIES):
+                near = [p for p in quiet if low < p < high]
+                if not near:
+                    break
+                cut = min(near, key=lambda p: abs(p - guess))
+                got = letters_of(self._transcribe(audio[:cut], final=True) or "")
+                extra = weight_of(got) - weight_of(want)
+                if (min(likeness(got, want), likeness(want, got)) >= STOP_SAME
+                        and abs(extra) <= max(1.5, 0.1 * weight_of(want))):
+                    self.stop_cuts += 1
+                    self._split_at(cut, text[:stop].strip())
+                    return True
+                if extra > 0:                           # 带上了后一句的字：切晚了
+                    high = cut
+                else:
+                    low = cut
+            self._stops_tried.add(want)
+        return False
+
+    def _moment(self, audio: np.ndarray, share: float) -> int:
+        """说到 `share`（0~1）那么多内容时，大约在第几个采样点：停顿不占字数，按人声时长算。"""
+        voiced = self._voiced_blocks(audio, [item for item in self._probs if item[0] <= audio.size])
+        total = np.cumsum(voiced)
+        if not total.size or not total[-1]:
+            return int(audio.size * share)
+        return int(np.searchsorted(total, share * total[-1])) * BLOCK_SAMPLES
+
+    def _at_full_stop(self) -> bool:
+        """说得够久了，这次停顿又正好停在句号上。"""
+        if not self.cfg.trust_stop or not self._is_long():
+            return False
+        if self._unheard:                       # 最后几个字还没认：先认全
+            self._decode_now(final=True)
+        return ends_sentence(self._hyp)
 
     # ---------- 认出来过、定稿时却没了的话 ----------
     def _remember(self, before: str, now: str) -> None:
@@ -654,7 +785,14 @@ class RollingStreamASR:
             return []
         parts = [(self._transcribe(voice.audio, final=True) or "", voice) for voice in voices]
         letters = [letters_of(part) for part, _voice in parts]
-        if len(parts) < 2 or min(map(weight_of, letters)) < SPLIT_MIN_WEIGHT:
+        if len(parts) < 2:
+            return []
+        spoken, whole = [item for item in parts if not only_sounds(item[0])], letters_of(text)
+        if (len(spoken) == 1
+                and weight_of(letters_of(spoken[0][0])) >= SPLIT_KEEP * weight_of(whole)):
+            # 另一边只应了几声「哦哦」「啊啊」：不显示，留下说话的那个人
+            return [(part, voice.audio, voice.pan) for part, voice in spoken]
+        if min(map(weight_of, letters)) < SPLIT_MIN_WEIGHT:
             return []
         short, long = sorted(letters, key=weight_of)
         if shared_weight(short, long) > SPLIT_MAX_SHARED * weight_of(short):
@@ -684,7 +822,9 @@ class RollingStreamASR:
             return True
         if self._still_talking():
             return False
-        if self._hyp or self._ring_samples >= int(self.cfg.min_decode_ms * SAMPLE_RATE / 1000):
+        fresh = self._hyp_at == self._ring_samples and not self._unheard    # 刚认过同一段
+        enough = self._ring_samples >= int(self.cfg.min_decode_ms * SAMPLE_RATE / 1000)
+        if not fresh and (self._hyp or enough):
             self._decode_now(final=True)
         self._silence_done = True
         self._finalize()
@@ -701,6 +841,9 @@ class RollingStreamASR:
             return False
         if not self._asked:
             self._asked = True
+            if self._at_full_stop():
+                self.stop_ends += 1
+                return False
             try:
                 self._holding = judge(self._audio()) <= 0.5
             except Exception as exc:  # noqa: BLE001
@@ -732,6 +875,8 @@ class RollingStreamASR:
         # 硬上限：一句超过 max_window_s 还没安静 —— 先解出最新音频再定稿重开
         if self._ring_samples > self.cfg.max_window_s * SAMPLE_RATE:
             self.forced_final += 1
+            if self._cut_when_full():
+                return
             cut = self._find_valley()
             if cut:
                 self.valley_cuts += 1
@@ -748,15 +893,24 @@ class RollingStreamASR:
             return
         self._decode_now()
 
+    def _cut_when_full(self) -> bool:
+        """窗口满了：能在句号处切就在句号处切，没有句号找逗号，免得把半句话劈开。"""
+        text = self._hyp
+        if self.cfg.long_s <= 0 or not text:
+            return False
+        audio = self._audio()[:self._hyp_at]
+        stops = [*inner_stops(text)[:2], *inner_stops(text, _CLAUSE)[:1]]
+        return self._cut_after(audio, text, stops)
+
     def _find_valley(self) -> int:
-        """窗口里最靠后的一段人声停顿的中点（采样位置）；没有 VAD 或找不到返回 0。
+        """窗口里最靠后的一段人声停顿的中点（采样位置）；找不到返回 0。没有 VAD 时看音量。
 
         一句话说太长被迫切开时，切在句子中间会让两半各翻各的、译文莫名其妙；
         能切在两个人 / 两句话之间的缝里就不会。停顿的两侧都得留够音频，
         否则一半只剩半个字，反而更碎。
         """
         if self._vad is None or not self._probs:
-            return 0
+            return self._quiet_spot()
         block_ms = BLOCK_SAMPLES * 1000.0 / SAMPLE_RATE
         need = max(1, int(self.cfg.valley_ms / block_ms))
         min_side = int(self.cfg.min_decode_ms * SAMPLE_RATE / 1000)
@@ -779,6 +933,18 @@ class RollingStreamASR:
                 close()
         close()
         return best
+
+    def _quiet_spot(self) -> int:
+        """窗口后半段里声音最轻的地方（采样位置），多半在两个字之间；从头到尾一样响时返回 0。"""
+        audio = self._audio()
+        floor = int(self.cfg.min_decode_ms * SAMPLE_RATE / 1000)
+        late = [p for p in quiet_points(audio, floor, audio.size) if 2 * p >= audio.size]
+
+        def loudness(point: int) -> float:
+            around = audio[max(0, point - 2 * BLOCK_SAMPLES):point + 3 * BLOCK_SAMPLES]
+            return float(np.mean(around.astype(np.float64) ** 2))
+
+        return min(late, key=loudness, default=0)
 
     def _split_at(self, cut: int, text: str | None = None, rest: str | None = None) -> None:
         """在 cut 处把窗口拆成两句：前半定稿，后半留着当下一句的开头。
@@ -810,7 +976,11 @@ class RollingStreamASR:
             self._show(text)
         elif text is not None:              # 前半段没有字：手里那些字是后半段的，别提前发出去
             self._hyp = self._prev = ""
-        self._finalize()                    # 内部 _clear 会把窗口清空
+        self.final_cut = True
+        try:
+            self._finalize()                # 内部 _clear 会把窗口清空
+        finally:
+            self.final_cut = False
         self._ring, self._ring_samples = [tail], tail.size
         self._probs = tail_probs
         self._voiced_ms = voiced_ms
@@ -849,6 +1019,7 @@ class RollingStreamASR:
                 if index and self.on_partial is not None:
                     self.on_partial("", part)       # 第二句在窗口里要先有自己的一行
                 self.final_audio, self.final_pan = audio, pan
+                self.final_lang = self.heard_lang(part)
                 # 同时说的两句一起结束；前后说的，前一句到后一句开头为止
                 later = 0 if pan is not None else sum(one.size for _t, one, _p in parts[index + 1:])
                 self.final_end = end - later
@@ -857,8 +1028,21 @@ class RollingStreamASR:
         self._clear()
 
     @property
+    def speaking(self) -> bool:
+        """有一句正说着、还没定稿。"""
+        return self._voiced_ms >= MIN_VOICED_MS
+
+    @property
     def hypothesis(self) -> str:
         return self._hyp
+
+
+def said_ago(rolling: Any) -> float:
+    """刚定稿的这一句是几秒前说完的：还没断句时又听进来了多少声音。量不出来（在线识别）是 0。"""
+    end, fed = getattr(rolling, "final_end", 0), getattr(rolling, "fed", 0)
+    if not isinstance(end, int) or not isinstance(fed, int) or not end:
+        return 0.0
+    return min(SAID_AGO_MAX_S, max(0, fed - end) / SAMPLE_RATE)
 
 
 def build_rolling(asr, **kw) -> RollingStreamASR:

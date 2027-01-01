@@ -2,7 +2,7 @@
 
 三条规则：
 1. 用户数据默认落在 `%LOCALAPPDATA%/LCSAY`（绿色版可用 `portable.txt` 改成 exe 旁 `data/`，
-   环境变量 `LCSAY_HOME` 优先级最高）。
+   环境变量 `LCSAY_HOME` 优先级最高）；Linux 上是 `~/.local/share/LCSAY`。
 2. 模型不随 exe 发（850 MB），统一放 `数据目录/models`，首次运行时按需下载。
 3. 内置资源（Silero VAD ONNX）随程序走：PyInstaller 单目录下在 `_internal`，
    onefile 下在 `sys._MEIPASS`，源码直跑时就在包内 `assets/`。
@@ -22,6 +22,11 @@ DATA_ENV = "LCSAY_HOME"
 def is_frozen() -> bool:
     """是不是 PyInstaller 打包后的运行态。"""
     return bool(getattr(sys, "frozen", False))
+
+
+def is_appimage() -> bool:
+    """Linux 打包版：整个程序在一个只读的文件里，没法原地更新。"""
+    return is_frozen() and sys.platform == "linux"
 
 
 def is_onefile() -> bool:
@@ -85,6 +90,10 @@ def data_root() -> Path:
         return Path(env).expanduser()
     if (exe_dir() / "portable.txt").is_file():
         return exe_dir() / "data"
+    if sys.platform == "linux":
+        from .linux.paths import data_home
+
+        return data_home() / APP_NAME
     return _legacy_local_root() / APP_NAME
 
 

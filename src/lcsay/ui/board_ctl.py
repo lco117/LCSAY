@@ -7,7 +7,7 @@ import time
 from PySide6.QtCore import QObject, QTimer
 
 from .. import board, chunking
-from ..board_sources import BoardSources
+from ..board_sources import BoardSources, players_for
 from ..i18n import tr
 from ..settings import LANG_LABELS
 from .context import AppContext
@@ -26,6 +26,7 @@ class BoardController(QObject):
         self._active = ""               # 正在显示的看板 id
         self._shown = ""                # 聊天框里现在是看板的哪串字；空 = 不是看板
         self._sent_at = 0.0
+        self._timers: dict[tuple[str, str], float] = {}     # (哪套看板, "20m") -> 从什么时候开始数
         self._timer = QTimer(self)
         self._timer.setInterval(TICK_MS)
         self._timer.timeout.connect(self.tick)
@@ -57,9 +58,28 @@ class BoardController(QObject):
         self.tick()
 
     # ---------- 值 ----------
+    def _countdowns(self, now: float) -> dict[str, object]:
+        """倒数一段时间的那些还剩多久：第一次出现时开始数，看板关掉、换一套或改了时间就重数。"""
+        s = self.ctx.settings
+        wanted = {("", key) for key in board.timers([s.bubble_template])}
+        item = self.current if s.board_enabled else None
+        if item is not None:
+            wanted |= {(item["id"], key)
+                       for key in board.timers(line for page in item["pages"] for line in page)}
+        self._timers = {key: self._timers.get(key, now) for key in wanted}
+        # 看板的排在后面：气泡模板和看板写了同样的时间时，以看板为准
+        return {"countdown:" + key: board.countdown(key, 0.0, now - start)
+                for (_owner, key), start in sorted(self._timers.items())}
+
+    def _follow_player(self) -> None:
+        plugins = getattr(self.ctx.engine, "plugins", None)
+        self.sources.players = (plugins.players() if plugins is not None
+                                else players_for(self.ctx.settings.board_player))
+
     def values(self) -> dict[str, object]:
         s = self.ctx.settings
         now = time.monotonic()
+        self._follow_player()
         found = self.sources.values()
         found.update(time=time.strftime("%H:%M"), date=time.strftime("%m-%d"),
                      date_full=time.strftime("%Y-%m-%d"), year=time.strftime("%Y"),
@@ -71,6 +91,7 @@ class BoardController(QObject):
                      uptime=board.duration(now - self._started),
                      my_lang=tr(LANG_LABELS.get(s.source_lang, "")),
                      to_lang=tr(LANG_LABELS.get(s.target_lang, "")))
+        found.update(self._countdowns(now))
         engine = self.ctx.engine
         if engine is not None:
             plugins = getattr(engine, "plugins", None)
@@ -113,6 +134,8 @@ class BoardController(QObject):
 
     def tick(self) -> None:
         self.feed_bubble()
+        if self._timers and not self.ctx.settings.board_enabled:
+            self._countdowns(time.monotonic())      # 看板关了：它的倒计时作废，再打开从头数
         engine = self.ctx.engine
         s = self.ctx.settings
         item = self.current if s.board_enabled and s.osc_enabled and s.osc_board else None
@@ -123,11 +146,15 @@ class BoardController(QObject):
         if item["id"] != self._active:
             self._active, self._since = item["id"], now
         self.sources.values()                       # 翻译占着聊天框时也要一直看着歌，进度才对得上
-        if not engine.board_ready(float(s.board_resume_s)):
-            self._shown = ""                        # 翻译占着聊天框
-            return
         page = board.page_at(item, now - self._since)
         text = self.preview(item, page)
+        engine.board_above = text if s.board_keep else ""
+        if not engine.board_ready(float(s.board_resume_s)):
+            self._shown = ""                        # 翻译占着聊天框
+            if (s.board_keep and now - self._sent_at >= float(s.board_refresh_s)
+                    and engine.refresh_above()):
+                self._sent_at = now
+            return
         if not text:
             self._clear()
             return
@@ -141,6 +168,8 @@ class BoardController(QObject):
     def stop(self) -> None:
         """看板关了（或要退出）：聊天框里还是看板就清掉，是翻译就别动。"""
         self._active = ""
+        if self.ctx.engine is not None:
+            self.ctx.engine.board_above = ""
         self._clear()
 
     def _clear(self) -> None:

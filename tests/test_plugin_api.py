@@ -46,6 +46,9 @@ class FakeServices:
         self.calls.append(("speak", text))
         return True
 
+    def note(self, who, text):
+        self.calls.append(("note", who, text))
+
     def translate(self, text, source, target):
         return f"{source}>{target}:{text}"
 
@@ -106,6 +109,7 @@ def test_undeclared_permission_is_refused(load):
 
     for call in (lambda: api.osc_send("/avatar/parameters/A", 1), lambda: api.say("x"),
                  lambda: api.show_bubble("x"), lambda: api.speak("x"), lambda: api.state(),
+                 lambda: api.show_subtitle("x"),
                  lambda: api.translate("x", "en"), lambda: api.set_mic(True), lambda: api.room(),
                  lambda: api.hotkey("f8", print), lambda: api.osc_on("/a", print),
                  lambda: api.on("translated", print), lambda: api.on("mute", print)):
@@ -170,6 +174,22 @@ def test_osc_in_matching_mute_and_avatar(load):
     assert not h.wants_osc()
 
 
+def test_vrsystem_pose_is_asked_for_only_while_a_plugin_listens(load):
+    from lcsay import oscquery
+
+    h, api = load()
+    try:
+        api.osc_on("/avatar/parameters/Hat", lambda a, v: None)
+        assert oscquery.lookup("/tracking/vrsystem") is None
+        api.osc_on("/tracking/vrsystem/*", lambda a, v: None)
+        assert oscquery.lookup("/tracking/vrsystem/head/pose") is not None
+        h._enabled = lambda: set()
+        h.load_enabled()                                   # 插件关掉：不再向 VRChat 要位姿
+        assert oscquery.lookup("/tracking/vrsystem") is None
+    finally:
+        oscquery.set_vrsystem(False)
+
+
 def test_osc_out_really_sends_and_protects_the_chatbox(load):
     from pythonosc.dispatcher import Dispatcher
     from pythonosc.osc_server import BlockingOSCUDPServer
@@ -189,7 +209,10 @@ def test_osc_out_really_sends_and_protects_the_chatbox(load):
                 api.osc_send(bad, "x")
         with pytest.raises(ValueError):
             api.osc_send("/a", {"x": 1})
+        assert api.osc_send("/chatbox/typing", True)                   # 只有“正在输入”放行
         assert not all(api.osc_send("/a", 1) for _ in range(100))      # 限频
+        assert all(api.osc_send("/tracking/trackers/1/position", [0.0, 1.0, 0.0])
+                   for _ in range(100))
     finally:
         server.shutdown()
         server.server_close()
@@ -208,6 +231,21 @@ def test_output_and_control(load):
         ("say", "你好"), ("speak", "hi"), ("mic", {"on": True}), ("speaker", {"on": False}),
         ("tts", {"on": True}), ("scene", {"id": "s1"}), ("scene", {"id": "s1"})]
     assert not all(api.say("x") for _ in range(10))        # 听译文又发话的插件不会没完没了
+
+
+def test_plugin_data_lives_outside_the_plugin_folder(load, tmp_path):
+    """更新插件会换掉整个插件文件夹：记录不能放在里面。"""
+    _h, api = load()
+    (api.store_dir / "notes.json").write_text("[]", encoding="utf-8")
+    assert api.store_dir == tmp_path.parent / "plugin-data" / "demo"
+    assert api.data_dir not in api.store_dir.parents
+
+
+def test_private_subtitle_line(load):
+    h, api = load(name="记一下")
+    assert api.show_subtitle(" 记下了 ") and not api.show_subtitle("  ")
+    assert h.services.calls == [("note", "记一下", "记下了")]
+    assert not all(api.show_subtitle("x") for _ in range(10))       # 太密的不显示
 
 
 def test_bubble_waits_and_keeps_only_the_latest(load, monkeypatch):
@@ -409,3 +447,23 @@ def test_journal_reports_rooms_without_history():
     journal._on_room(Room(), [])
     assert [(n, p["world"], p["players"]) for n, p in events] == [
         ("vrc_room", "W", ("A",)), ("vrc_room", "", ())]
+
+
+def test_plugin_picks_which_player_counts(load, monkeypatch):
+    from lcsay import board_sources
+
+    host, api = load()
+    seen = []
+    monkeypatch.setattr(board_sources, "now_playing", lambda players: seen.append(players) or {})
+    monkeypatch.setattr(board_sources, "media_control",
+                        lambda action, players: seen.append((action, players)) or True)
+    api.now_playing()
+    api.use_player("CloudMusic", " ")
+    api.now_playing()
+    assert api.media_control("pause")
+    host._media_from = lambda: "any"                 # 用户改成什么都认：以用户的为准
+    api.now_playing()
+    assert seen == [board_sources.MUSIC_APPS, ("cloudmusic",), ("pause", ("cloudmusic",)), None]
+    api.use_player()
+    host._media_from = lambda: "music"
+    assert host.players() == board_sources.MUSIC_APPS

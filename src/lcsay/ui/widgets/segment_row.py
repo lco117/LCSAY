@@ -16,7 +16,7 @@ class SegmentRow(QFrame):
         row = QHBoxLayout(self)
         row.setContentsMargins(3, 3, 3, 3)
         row.setSpacing(3)
-        group = QButtonGroup(self)
+        self.group = QButtonGroup(self)
         self.buttons: dict[str, QPushButton] = {}
         for key, label in options:
             if self.buttons:                        # 按钮之间画一道分隔线
@@ -29,9 +29,16 @@ class SegmentRow(QFrame):
             button.setCheckable(True)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _c=False, k=key: self.picked.emit(k))
-            group.addButton(button)
+            self.group.addButton(button)
             row.addWidget(button, 1)
             self.buttons[key] = button
 
     def select(self, key: str) -> None:
         self.buttons[key].setChecked(True)
+
+    def show_only(self, key: str) -> None:
+        """选中这个；没有对应的按钮（别处填了别的值）就一个都不选。"""
+        self.group.setExclusive(False)
+        for name, button in self.buttons.items():
+            button.setChecked(name == key)
+        self.group.setExclusive(True)

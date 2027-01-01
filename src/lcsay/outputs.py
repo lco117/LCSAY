@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -188,6 +189,10 @@ def set_clipboard(text: str) -> bool:
 
 
 def _write_clipboard(text: str) -> bool:
+    if sys.platform == "linux":
+        from .linux.desktop import set_clipboard as write
+
+        return write(text)
     try:
         import ctypes
         from ctypes import wintypes
@@ -232,6 +237,10 @@ def _write_clipboard(text: str) -> bool:
 
 def held_modifier() -> bool:
     """Ctrl / Alt / Shift / Win 有没有正按着：按着时发 Ctrl+V 会变成别的快捷键。"""
+    if sys.platform == "linux":
+        from .linux import x11
+
+        return x11.held_modifier()
     try:
         import ctypes
 
@@ -251,8 +260,29 @@ def wait_release(timeout: float) -> bool:
     return True
 
 
+def foreground_window() -> int:
+    """正在打字的窗口的句柄；取不到（比如正在切换）返回 0。"""
+    if sys.platform == "linux":
+        from .linux import x11
+
+        return x11.foreground_window()
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        return int(user32.GetForegroundWindow() or 0)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def foreground_is_mine() -> bool:
     """正在打字的窗口是不是 LCSAY 自己的。"""
+    if sys.platform == "linux":
+        from .linux import x11
+
+        return x11.foreground_is_mine()
     try:
         import ctypes
         import os
@@ -270,6 +300,10 @@ def foreground_is_mine() -> bool:
 
 def send_ctrl_v() -> bool:
     """向前台窗口发一次 Ctrl+V（keybd_event，够用且不需要额外依赖）。"""
+    if sys.platform == "linux":
+        from .linux import x11
+
+        return x11.send_ctrl_v()
     try:
         import ctypes
 
@@ -286,11 +320,12 @@ def send_ctrl_v() -> bool:
         return False
 
 
-def paste_text(text: str, delay_ms: int = 250, restore: bool = False) -> bool:
+def paste_text(text: str, delay_ms: int = 250, restore: bool = False, window: int = 0) -> bool:
     """把文本写进剪贴板，停顿一下再粘到当前前台窗口。
 
     为什么要 delay：写剪贴板是同步的，但目标窗口（VRChat/浏览器）拿焦点后
     处理粘贴有一小段延迟；不等待时第一次粘贴常常粘出旧内容。
+    `window`：只贴进这个窗口，等的时候切走了就不贴，返回 False。
     """
     if not (text or "").strip():
         return False
@@ -299,7 +334,8 @@ def paste_text(text: str, delay_ms: int = 250, restore: bool = False) -> bool:
             return False
         if delay_ms > 0:
             time.sleep(delay_ms / 1000.0)
-        sent = wait_release(RELEASE_WAIT_S) and send_ctrl_v()
+        sent = (wait_release(RELEASE_WAIT_S)
+                and (not window or foreground_window() == window) and send_ctrl_v())
         if sent:
             time.sleep(PASTE_READ_S)
         return sent

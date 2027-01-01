@@ -35,8 +35,11 @@ from ... import history_analysis
 from ...history_store import rosters
 from ...hotword_marks import ECHO, SPOKEN, hotwords_in, remedy, set_mark, undo_remedy
 from ...i18n import tr
+from ...outputs import set_clipboard
 from ...settings import split_hotwords
-from .. import icons
+from ...vrchat_photos import Photo
+from .. import icons, phrase_menu
+from ..dialogs.ask_card import add_line_actions
 from ..theme import current_tokens
 from ..widgets.controls import keep_scrollbar
 from .common import (
@@ -50,6 +53,7 @@ from .common import (
     icon_button,
     is_unmarked,
     line_people,
+    mark_found,
     presence_text,
     restyle,
     segment_label,
@@ -61,9 +65,12 @@ from .common import (
 from .hub import Hub
 from .insights import TalkDialog, VoiceDialog
 from .people import PeopleList
+from .photos import Album, PhotoRow
+from .pick import PickBar, sync_covers
 from .player import PlayButton
 from .room_notice import RoomNotice
 from .segments import SegmentList
+from .talk_image import MOST, show_talk_image
 
 PAGE_SIZE = 40           # 先画这么多句；滚到顶再往前加这么多。每句十来个控件，多了打开就卡
 FIRST_SIZE = 14          # 刚点进来先画最后这几句，马上能看；一瞬间后补齐到 PAGE_SIZE
@@ -72,9 +79,11 @@ LOAD_AT_PX = 80          # 离顶这么近就开始加载
 PANEL_W = 300
 BUBBLE_PAD = 12
 SLIDE_MS = 180
-GROUP_S = 120            # 这么近的几条进出合成一行
+GROUP_S = 120            # 这么近的几条进出、几张照片合成一行
+PHOTOS_S = 900           # 只看照片时，隔这么久以内的放一起
 ALL, UNKNOWN, ME = "all", "unknown", "me"
 STARRED, NOTED, SHAKY_ONLY = "starred", "noted", "shaky"
+PHOTOS = "photos"
 
 
 def _hug(frame: QFrame, labels: list[QLabel]) -> None:
@@ -83,7 +92,8 @@ def _hug(frame: QFrame, labels: list[QLabel]) -> None:
     for label in labels:
         label.ensurePolished()
         metrics = label.fontMetrics()
-        widest = max([widest, *(metrics.horizontalAdvance(x) for x in label.text().split("\n"))])
+        text = str(label.property("plain") or label.text())     # 标了底色的是富文本，量原来的字
+        widest = max([widest, *(metrics.horizontalAdvance(x) for x in text.split("\n"))])
     frame.setMaximumWidth(widest + 2 * BUBBLE_PAD + 8)
 
 
@@ -237,6 +247,9 @@ class ChatView(QWidget):
         self.frames: dict[int, QFrame] = {}
         self.ears: dict[int, PlayButton] = {}
         self.ear_popup: QMenu | None = None
+        #: 多选时选中了哪几句；None = 没在多选
+        self.picked: set[int] | None = None
+        self._picked_last = 0               # 按着 Shift 点时，从这一句选到那一句
         self.avatars: dict[int, Avatar] = {}
         self._playing: object = None
         self._hidden = 0                    # 更早的还有几句没画
@@ -245,6 +258,8 @@ class ChatView(QWidget):
         self._chips_key: tuple = ()         # 上次画筛选条、侧栏时的样子，没变就不重画
         self._panel_key: tuple = ()
         self._settling = 0                  # 正在重排：这期间的滚动不是用户滚的
+        self.album = Album(self)
+        self.photos: list[Photo] = []       # 这一场拍的照片
 
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
@@ -322,6 +337,12 @@ class ChatView(QWidget):
         talk.setSpacing(0)
         talk.addWidget(chips)
         talk.addWidget(self.scroller, 1)
+        self.pick_bar = PickBar(self)
+        self.pick_bar.image.clicked.connect(lambda _c=False: self._picked_image())
+        self.pick_bar.copy.clicked.connect(lambda _c=False: self._picked_copy())
+        self.pick_bar.star.clicked.connect(lambda _c=False: self._picked_star())
+        self.pick_bar.done.clicked.connect(lambda _c=False: self.stop_picking())
+        talk.addWidget(self.pick_bar)
         body.addLayout(talk, 1)
         self.panel = SidePanel(hub, self)
         self.panel.drop.clicked.connect(lambda: hub.delete_session(self.sid, self.back.emit))
@@ -347,20 +368,31 @@ class ChatView(QWidget):
         self.panel_btn.setAccessibleName(tip)
         self.panel_btn.setIcon(icons.icon("expand" if on else "collapse", current_tokens().dim, 16))
 
-    def open(self, sid: str) -> None:
-        if sid != self.sid:
+    def open(self, sid: str, search: str = "") -> None:
+        """`search`：在会话列表里搜着字点进来的，直接列出这一场里对得上的话。"""
+        if sid != self.sid or search != self.search.text().strip():
             self.sid, self.filter, self.limit = sid, ALL, FIRST_SIZE
             self.tail_cut = 0
             self.editing = set()
             self.rooms_open = set()
+            self.picked = None
             self._hidden = 0
+            self.album.forget_waiting()
             self._clear_bubbles()
-            self.search.blockSignals(True)
-            self.search.clear()
-            self.search.blockSignals(False)
+            self._set_search(search)
         self.refresh(to_bottom=True)
-        if self._hidden:
+        if self._hidden or search:              # 侧栏要等补齐那次才画
             QTimer.singleShot(FILL_MS, self, lambda: self._fill(sid))
+
+    def _set_search(self, text: str) -> None:
+        self.search.blockSignals(True)
+        self.search.setText(text)
+        self.search.blockSignals(False)
+
+    @property
+    def _sifted(self) -> bool:
+        """现在只列出一部分句子（搜索、按人筛选）：前后文看不到。"""
+        return self.filter != ALL or bool(self.search.text().strip())
 
     def _fill(self, sid: str) -> None:
         """第一眼已经画出来了：补齐到平时的句数。"""
@@ -396,6 +428,8 @@ class ChatView(QWidget):
             return False
         if self.filter == ALL:
             return True
+        if self.filter == PHOTOS:
+            return False
         if self.filter == STARRED:
             return bool(line.get("star"))
         if self.filter == NOTED:
@@ -431,7 +465,8 @@ class ChatView(QWidget):
         self.worlds_btn.setVisible(worlds > 1)
         self.worlds_btn.setText(tr("{n} 个世界", n=worlds) + " ▾")
         assert self._data is not None
-        s, look = self.hub.ctx.settings, (self._data[0], current_tokens())
+        self.photos = self.hub.photos_of(session)
+        s, look = self.hub.ctx.settings, (self._data[0], current_tokens(), len(self.photos))
         if self._chips_key != (look, self.filter):
             self._chips(lines, shown, present)
             self._chips_key = (look, self.filter)   # 画的时候可能退回「全部」
@@ -482,16 +517,27 @@ class ChatView(QWidget):
         self.list.addStretch(1)
         container.setUpdatesEnabled(True)
         self._on_playing(self._playing)
+        self._show_picked()
         QTimer.singleShot(0, self, lambda: self._settle(stick, position, anchor, offset))
 
-    # ---------- 换世界与进出 ----------
+    # ---------- 换世界、进出和照片 ----------
+    def _photo_row(self, shots: list[Photo]) -> PhotoRow:
+        name, color = self.hub.look(None, "mic")            # 自己拍的，就像自己发出来的
+        return PhotoRow(self.album, shots, self.hub.ctx.open_path,
+                        self.jump_time if self.filter == PHOTOS else None,
+                        self.scroller, (name, self.hub.letter(None, "mic"), color))
+
     def _timeline(self, lines: list[dict], bubbles: list[QWidget]) -> list[QWidget]:
-        """气泡之间插上居中的提示。按人筛选或搜索时只看话，不插。"""
+        """气泡之间插上居中的提示和照片。按人筛选或搜索时只看话，不插。"""
         self.dividers = {}
         store = self.hub.store
-        if store is None or self.filter != ALL or self.search.text().strip():
+        only_photos = self.filter == PHOTOS
+        if (store is None or not (self.filter == ALL or only_photos)
+                or self.search.text().strip()):
             return bubbles
-        events = store.events(self.sid)
+        events = [e for e in store.events(self.sid) if not only_photos or e["kind"] == "world"]
+        events += [{"ts": p.ts, "kind": "photo", "photo": p} for p in self.photos]
+        events.sort(key=lambda e: e["ts"])
         if self._hidden and lines:                  # 更早的还没画出来，它们的提示也先不画
             events = [e for e in events if e["ts"] >= lines[0]["ts"]]
         if self.tail_cut and lines:                 # 后面的还没画出来，它们的提示也先不画
@@ -501,13 +547,22 @@ class ChatView(QWidget):
         people = rosters(everything)
         out: list[QWidget] = []
         group: list[dict] = []
+        shots: list[Photo] = []
 
         def flush() -> None:
             if group:
                 out.append(self._notice(presence_text(group)))
                 group.clear()
+            if shots:
+                out.append(self._photo_row(shots))
+                shots.clear()
 
         def place(event: dict) -> None:
+            if event["kind"] == "photo":
+                if shots and event["ts"] - shots[-1].ts > near:
+                    flush()
+                shots.append(event["photo"])
+                return
             if event["kind"] != "world":
                 if group and event["ts"] - group[0]["ts"] > GROUP_S:
                     flush()
@@ -521,6 +576,7 @@ class ChatView(QWidget):
             self.dividers[event["id"]] = self._room_notice(event["id"], text, people[event["id"]])
             out.append(self.dividers[event["id"]])
 
+        near = PHOTOS_S if only_photos else GROUP_S
         at = 0
         for line, bubble in zip(lines, bubbles, strict=True):
             while at < len(events) and events[at]["ts"] <= line["ts"]:
@@ -596,9 +652,7 @@ class ChatView(QWidget):
         if store is None:
             return
         self.filter = ALL
-        self.search.blockSignals(True)
-        self.search.clear()
-        self.search.blockSignals(False)
+        self._set_search("")
         self._show_around(part["start"])
         self.refresh()
         QTimer.singleShot(0, self, lambda: self._scroll_to(part["id"]))
@@ -642,7 +696,18 @@ class ChatView(QWidget):
 
     def _reset_window(self) -> None:
         self.tail_cut = 0
+        if self.filter == PHOTOS:               # 搜的是说过的话，照片里没有
+            self.filter = ALL
+        if not self.search.text().strip() and self.bubbles and self.filter == ALL:
+            self.jump_line(self._top_line())    # 清掉搜索：停在刚才看的那句，露出前后文
+            return
         self._typing.start()
+
+    def _top_line(self) -> int:
+        """屏幕上最上面看得见的那句的编号。"""
+        top = self.scroller.verticalScrollBar().value()
+        return next((number for number, (_s, w) in self.bubbles.items()
+                     if w.y() + w.height() > top), next(iter(self.bubbles)))
 
     def _on_scroll(self, value: int) -> None:
         """滚到最上面自动接上更早的句子，滚到最下面接上更新的，眼前看的那句不动。"""
@@ -677,7 +742,8 @@ class ChatView(QWidget):
         parts = [(p["s"], p["e"], p.get("person"), p.get("text")) for p in line["parts"]]
         return json.dumps([line["src"], line["dst"], line["audio"], people, parts,
                            line["id"] in self.editing, line.get("star"), line.get("note"),
-                           history_analysis.confidence(line), line.get("score")],
+                           history_analysis.confidence(line), line.get("score"),
+                           self._sifted, self.search.text().strip()],
                           ensure_ascii=False)
 
     def _chips(self, lines: list[dict], shown: dict[int, dict], present: list[dict]) -> None:
@@ -685,6 +751,8 @@ class ChatView(QWidget):
         mine = sum(1 for x in lines if x["channel"] == "mic")
         unknown = sum(1 for x in lines if is_unmarked(x, shown))
         entries: list[tuple[object, str]] = [(ALL, tr("全部"))]
+        if self.photos:
+            entries.append((PHOTOS, f"{tr('照片')} · {len(self.photos)}"))
         for person in present:
             total = person["lines"] + person["pieces"]
             entries.append((person["id"], f"{self.hub.look(person)[0]} · {total}"))
@@ -787,6 +855,12 @@ class ChatView(QWidget):
             chip.setStyleSheet(f"color: {current_tokens().warn}; background: transparent;")
             chip.setToolTip(tr("这句认成这个人的把握不高，点头像可以改"))
             head.addWidget(chip)
+        if self._sifted:
+            around = QPushButton(tr("看前后说了什么"), holder)
+            around.setObjectName("Around")
+            around.setProperty("kind", "link")
+            around.clicked.connect(lambda _c=False: self.jump_line(number))
+            head.addWidget(around)
         if line.get("star"):
             mark = QLabel("★", holder)
             mark.setObjectName("LineStar")
@@ -810,6 +884,7 @@ class ChatView(QWidget):
         if line["dst"]:
             labels.append(text_label(line["dst"], "dim", frame, wrap=True))
         for part in labels:
+            mark_found(part, self.search.text().strip())
             inside.addWidget(part)
         _hug(frame, labels)
         said = QHBoxLayout()
@@ -873,6 +948,15 @@ class ChatView(QWidget):
         if choices:
             menu.addSeparator()
         number = line["id"]
+        if src:
+            menu.addAction(tr("多选…")).triggered.connect(
+                lambda _c=False: self.start_picking(number))
+            menu.addAction(tr("把这句做成图片…")).triggered.connect(
+                lambda _c=False: show_talk_image(self.hub, self.sid, [number]))
+            if line["channel"] == "mic":
+                menu.addAction(tr("存为常用语")).triggered.connect(
+                    lambda _c=False: phrase_menu.keep(self.hub.ctx, src))
+        add_line_actions(self.hub.ctx, menu, line["channel"] == "mic", src, dst)
         menu.addAction(tr("取消星标") if line.get("star") else tr("加星标")).triggered.connect(
             lambda _c=False: self.set_star(number, not line.get("star")))
         menu.addAction(tr("编辑批注…") if line.get("note") else tr("添加批注…")).triggered.connect(
@@ -884,6 +968,58 @@ class ChatView(QWidget):
         menu.aboutToHide.connect(lambda f=frame: self._unmark(f))
         menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(at)
+
+    # ---------- 多选 ----------
+    def start_picking(self, number: int) -> None:
+        self.picked, self._picked_last = {number}, number
+        self._show_picked()
+
+    def stop_picking(self) -> None:
+        self.picked = None
+        self._show_picked()
+
+    def toggle_pick(self, number: int, through: bool = False) -> None:
+        """`through`：按着 Shift 点，从上次点的那句一直选到这句。"""
+        if self.picked is None:
+            return
+        shown = list(self.bubbles)
+        if through and self._picked_last in shown and number in shown:
+            a, b = sorted((shown.index(self._picked_last), shown.index(number)))
+            self.picked.update(shown[a:b + 1])
+        else:
+            self.picked ^= {number}
+        self._picked_last = number
+        self._show_picked()
+
+    def _show_picked(self) -> None:
+        sync_covers({number: widget for number, (_s, widget) in self.bubbles.items()},
+                    self.picked, self.toggle_pick)
+        self.pick_bar.show_count(None if self.picked is None else len(self.picked), MOST)
+
+    def _picked_lines(self) -> list[dict]:
+        """选中的几句，按说的先后；搜索、筛选后看不见的也算。"""
+        data = self._load()
+        picked = self.picked or set()
+        return [] if data is None else [line for line in data[1] if line["id"] in picked]
+
+    def _picked_image(self) -> None:
+        show_talk_image(self.hub, self.sid, [line["id"] for line in self._picked_lines()])
+
+    def _picked_copy(self) -> None:
+        rows = [text for line in self._picked_lines()
+                for text in dict.fromkeys((str(line["src"] or ""), str(line["dst"] or ""))) if text]
+        if set_clipboard("\n".join(rows)):
+            self.hub.ctx.flash(tr("已复制"))
+
+    def _picked_star(self) -> None:
+        store = self.hub.store
+        lines = self._picked_lines()
+        if store is None or not lines:
+            return
+        on = not all(line.get("star") for line in lines)    # 都加过了就是取消
+        for line in lines:
+            store.update_line(line["id"], star=1 if on else 0)
+        self.refresh()
 
     def _hotword_actions(self, menu: QMenu, line: dict) -> None:
         """句子里有当前热词（或已标过）时，给两个反馈：确认是口述 / 不是我说的。"""
@@ -989,6 +1125,12 @@ class ChatView(QWidget):
     def show_voices(self) -> None:
         VoiceDialog(self.hub, self.sid, self.window()).exec()
 
+    def jump_time(self, ts: float) -> None:
+        """跳到某个时刻正在说的那句。"""
+        number = self._show_around(ts)
+        if number:
+            self.jump_line(number)
+
     def jump_line(self, number: int) -> None:
         """跳到某一句：清掉筛选和搜索，只画它附近一小段，滚过去并闪一下。"""
         store = self.hub.store
@@ -998,9 +1140,7 @@ class ChatView(QWidget):
         if line is None:
             return
         self.filter = ALL
-        self.search.blockSignals(True)
-        self.search.clear()
-        self.search.blockSignals(False)
+        self._set_search("")
         self._show_around(line["ts"])
         self.refresh()
 

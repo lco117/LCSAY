@@ -1,4 +1,4 @@
-"""语音识别页：麦克风、触发方式、识别模型下载/加载、实时字幕。
+"""语音识别页：麦克风、触发方式、识别模型下载/加载、实时字幕、断句。
 """
 
 from __future__ import annotations
@@ -9,10 +9,12 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
 
 from ... import cloud_asr, providers
+from ...asr import cohere_language
 from ...audio import list_devices, match_input_device
 from ...edge_asr import supported_language as edge_supported
 from ...i18n import tr
 from ...model_cleanup import asr_deletable, asr_location
+from ...models import model_status
 from ...sensevoice import supported_language
 from ...settings import CLOUD_ASR, LANG_LABELS, ONLINE_ASR
 from ...ui_common import ASR_MODEL_LABELS, BACKEND_LABELS, MODE_LABELS
@@ -33,6 +35,9 @@ log = logging.getLogger("ui.asr")
 #: 驱动的常用顺序：WASAPI 延迟最低，其次 DirectSound、MME，WDM-KS 兼容性最差
 HOST_ORDER = ["Windows WASAPI", "Windows DirectSound", "MME", "Windows WDM-KS"]
 
+COHERE = "cohere-nano"          # 设置里的 asr_model
+LOCAL = ("cpu", "vulkan")       # 这两种 asr_backend 下 asr_model 才算数
+
 
 class AsrPage(Page):
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
@@ -40,12 +45,15 @@ class AsrPage(Page):
         self.models, _speaker = ensure_controllers(ctx)
         self._provider: str = ctx.settings.asr_api_provider
         self._size: str = ctx.settings.asr_model    # 换了没下载成，要换回去的那个
+        self._qwen_size = "" if self._size == COHERE else self._size   # 换回 Qwen 时用
         self._devices: list[dict] = []
         self._host_devices: list[dict] = []
         self._build_microphone()
         self._build_trigger()
         self._build_model()
         self._build_caption()
+        self._build_partial()
+        self._build_endpoint()
         self.body.addStretch(1)
         self.models.changed.connect(self._render_model)
         self._render_model()
@@ -117,12 +125,24 @@ class AsrPage(Page):
         card = Card("实时字幕", parent=self)
         form = FormBuilder(self.ctx, card.grid, card)
         form.check("live_caption", "实时字幕")
-        form.check("live_chatbox", "实时上屏：话没说完先刷进 VRChat 气泡")
-        form.spin("live_chatbox_gap_s", "实时上屏最短间隔", 0.3, 3.0, 0.1, unit="秒")
-        form.check("partial_translate", "边说边翻：话没说完先出译文")
         form.spin("caption_step_ms", "字幕重识别间隔（0=自动）", 0, 3000, 100, unit="ms")
         form.check("caption_unthrottled", "字幕不限频（高级）")
         form.spin("caption_window_s", "字幕窗口长度", 2, 30, 1, unit="秒")
+        self.body.addWidget(card)
+
+    # ---------- 话没说完就先显示 ----------
+    def _build_partial(self) -> None:
+        card = Card("话没说完就先显示", parent=self)
+        form = FormBuilder(self.ctx, card.grid, card)
+        form.check("live_chatbox", "实时上屏：话没说完先刷进 VRChat 气泡")
+        form.spin("live_chatbox_gap_s", "实时上屏最短间隔", 0.3, 3.0, 0.1, unit="秒")
+        form.check("partial_translate", "边说边翻：话没说完先出译文")
+        self.body.addWidget(card)
+
+    # ---------- 断句 ----------
+    def _build_endpoint(self) -> None:
+        card = Card("断句", parent=self)
+        form = FormBuilder(self.ctx, card.grid, card)
         form.spin("caption_min_silence_ms", "字幕定稿静音", 200, 2000, 50, unit="ms")
         self.turn_switch = form.check(
             "caption_turn_end", "听语气判断说完了没有（停下来想词时不切开）",
@@ -155,24 +175,64 @@ class AsrPage(Page):
         for widget in self._mute_rows:
             widget.setVisible(on and (widget is not self.mute_note or bool(note)))
 
-    def _on_backend_picked(self, _value: object) -> None:
-        self.ctx.settings.asr_backend_picked = True
+    # 下拉框里的「识别后端」把 Cohere 单列两项；设置里存的还是 asr_backend（在哪跑）
+    # 加 asr_model（哪个模型）
+    def _backend_key(self) -> str:
+        s = self.ctx.settings
+        cohere = s.asr_model == COHERE and s.asr_backend in LOCAL
+        return f"cohere-{s.asr_backend}" if cohere else s.asr_backend
+
+    def _sync_backend_combo(self) -> None:
+        box = self.backend_combo
+        box.blockSignals(True)
+        box.setCurrentIndex(max(0, box.findData(self._backend_key())))
+        box.blockSignals(False)
+
+    def _qwen_size_to_use(self) -> str:
+        """从 Cohere 换回来用哪个大小：本次用过的；没有就看下载了哪个。"""
+        if self._qwen_size:
+            return self._qwen_size
+        backend = self.ctx.settings.asr_backend
+        only_big = (model_status(backend, "1.7b")["present"]
+                    and not model_status(backend, "0.6b")["present"])
+        return "1.7b" if only_big else "0.6b"
+
+    def _on_backend_picked(self, index: int) -> None:
+        key = str(self.backend_combo.itemData(index))
+        s = self.ctx.settings
+        was_backend, was_model = s.asr_backend, s.asr_model
+        s.asr_backend = key.removeprefix("cohere-")
+        if key.startswith("cohere-"):
+            s.asr_model = COHERE
+        elif s.asr_backend in LOCAL and s.asr_model == COHERE:
+            s.asr_model = self._qwen_size_to_use()
+        self._size = s.asr_model
+        s.asr_backend_picked = True
         self.ctx.schedule_save()
-        self.models.unload_for_backend_change()
+        if was_backend in LOCAL and was_model != s.asr_model:     # 换了模型，没下载过要先问
+            self.models.model_changed(was_model, self.mirror_combo.currentData(), was_backend)
+        else:
+            self.models.unload_for_backend_change()
         self.ctx.settings_changed.emit("asr_backend")    # 各页的语言下拉跟着增减「自动」
-        self._show_backend_note()
 
     def _on_size_picked(self, _value: object) -> None:
         previous, self._size = self._size, self.ctx.settings.asr_model
+        self._qwen_size = self._size
         self.models.model_changed(previous, self.mirror_combo.currentData())
+        self._show_backend_note()
 
     def _show_backend_note(self) -> None:
         """选了 SenseVoice / 在线识别：说清它的取舍；源语言它不认就直说。"""
         s = self.ctx.settings
         backend = s.asr_backend
         other = backend == "sensevoice" or backend in ONLINE_ASR
+        cohere = not other and s.asr_model == COHERE
         for widget in self._qwen_only:
             widget.setVisible(not other)
+        for widget in self._size_rows:
+            widget.setVisible(not other and not cohere)
+        for widget in self._cohere_rows:
+            widget.setVisible(cohere)
         for widget in self._sv_only:
             widget.setVisible(backend == "sensevoice")
         for widget in self._online_only:
@@ -184,11 +244,16 @@ class AsrPage(Page):
         for widget in self._fun_only:
             widget.setVisible(backend == "alifun")
         self._show_bench()
-        if not other:
+        if not other and not cohere:
             self.backend_note.setVisible(False)
             return
         codes = [s.source_lang] + ([s.speaker_source_lang] if s.speaker_enabled else [])
-        if backend == "edge":
+        if cohere:
+            text = tr("Cohere 2 Nano 只认 14 种语言：中文、英语、日语、韩语、越南语、阿拉伯语、法语、德语、意大利语、西班牙语、葡萄牙语、荷兰语、波兰语、希腊语。不支持热词。源语言选定一种比选「自动」更准。")  # noqa: E501
+            bad = [c for c in dict.fromkeys(codes) if c != "auto" and cohere_language(c) is None]
+            if bad:
+                text += " " + tr("当前源语言（{langs}）不在其中，会识别不准，建议换回 Qwen3-ASR。", langs=" / ".join(tr(LANG_LABELS.get(c, c)) for c in bad))  # noqa: E501
+        elif backend == "edge":
             text = tr("Edge 在线识别把声音发到微软的服务器识别，本机几乎不占 CPU 和显卡，适合低配电脑。它借用的是 Edge 浏览器的内部接口，不是正式开放的服务，微软一改就可能突然用不了；需要连得上微软（连不上可以打开下面的代理开关），不支持热词。字幕关着时也是边说边识别，只是不显示。")  # noqa: E501
             bad = [c for c in dict.fromkeys(codes) if not edge_supported(c)]
             if "auto" in bad:
@@ -298,7 +363,12 @@ class AsrPage(Page):
             self._restart_monitor()
         elif key == "asr_model":
             self._size = self.ctx.settings.asr_model
+            if self._size != COHERE:
+                self._qwen_size = self._size
+            self._sync_backend_combo()
+            self._show_backend_note()
         elif key in ("asr_backend", "source_lang", "speaker_source_lang", "speaker_enabled"):
+            self._sync_backend_combo()
             self._show_backend_note()
 
     def refresh_devices(self) -> None:
@@ -366,10 +436,13 @@ class AsrPage(Page):
                     "首次使用要下载识别模型（可断点续传）。", more='首次使用需要下载 Qwen3-ASR 模型（约 811 MiB，可断点续传）。下载源可在下面切换；模型只影响识别，不影响翻译。识别后端选 vulkan 时，同一个按钮还会下载约 17 MB 的显卡加速库（依次尝试清华、阿里、腾讯、中科大镜像，最后才是官方源）。', parent=self)  # noqa: E501
         self.model_card = card
         form = FormBuilder(self.ctx, card.grid, card)
-        self.backend_combo = form.combo(
-            "asr_backend", None,
-            [(k, BACKEND_LABELS[k]) for k in ("cpu", "vulkan", "sensevoice", *ONLINE_ASR)],
-            on_change=self._on_backend_picked)
+        self.backend_combo = Combo(card)
+        for key in ("cpu", "vulkan", "cohere-cpu", "cohere-vulkan", "sensevoice", *ONLINE_ASR):
+            self.backend_combo.addItem(tr(BACKEND_LABELS[key]), key)
+        self._sync_backend_combo()
+        self.backend_combo.currentIndexChanged.connect(self._on_backend_picked)
+        form.widgets["asr_backend"] = self.backend_combo
+        form._loaders.append(self._sync_backend_combo)
         self.bench_btn = QPushButton(tr("测试哪个快"), card)
         self.bench_btn.clicked.connect(lambda: self.models.start_bench())
         backend_row = hbox(self.backend_combo, self.bench_btn)
@@ -398,7 +471,10 @@ class AsrPage(Page):
             "asr_model", "识别模型", list(ASR_MODEL_LABELS.items()), on_change=self._on_size_picked)
         form.hint("1.7B 认得更准，但占显存更多（约 1.7 GB，0.6B 约 1.1 GB），出字也慢一些。显存紧张或用 CPU 识别时，建议用 0.6B。",  # noqa: E501
                   more="按模型发布方公布的成绩，1.7B 识别日语、俄语、德语明显更准，英语、韩语也更准，中文差别不大。在一张 6 GB 显存的显卡上实测，1.7B 每次识别慢两成左右；用 CPU 时慢五到七成。几个人同时说话、环境很吵时，换大模型不一定有改善。两个模型可以都留在硬盘上，随时切换。")  # noqa: E501
-        self._qwen_only += form.widgets_since(start)
+        self._size_rows = form.widgets_since(start)
+        cohere_start = card.grid.count()
+        form.hint("Cohere 2 Nano 识别一句的时间不到 0.6B 的一半，显存也少用一半，只用 CPU 时差别更大。日语、韩语、英语更准，中文不如 0.6B。")  # noqa: E501
+        self._cohere_rows = form.widgets_since(cohere_start)
         self.model_label = QLabel("…", card)
         form.add_row("状态", self.model_label)
         self.mirror_combo: Combo = Combo(card)
@@ -479,6 +555,7 @@ class AsrPage(Page):
 
     def _render_model(self) -> None:
         v = self.models.view
+        self._sync_backend_combo()
         self._mark_recommended()
         self.model_label.setText(tr(v.label))
         self.model_hint.setText(tr(v.hint) if v.hint else "")

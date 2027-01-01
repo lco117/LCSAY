@@ -219,3 +219,11 @@ def test_image_model_is_fetched_by_one_side_at_a_time(monkeypatch):
     for thread in threads:
         thread.join()
     assert peak == [1, 1, 1]
+
+
+def test_cohere_nano_is_a_third_choice(monkeypatch, tmp_path):
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    nano = models.qwen3_model("cohere-nano")
+    assert nano is models.COHERE_NANO and nano.min_valid < nano.size and len(nano.sha256) == 64
+    assert models.qwen3_target("cohere-nano").name == nano.file
+    assert all(nano.file in m["url"] for m in models.mirrors_for("cohere-nano"))

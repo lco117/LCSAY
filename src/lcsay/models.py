@@ -50,7 +50,7 @@ SKIP_HASH_ENV = "LCSAY_SKIP_MODEL_HASH"
 
 @dataclass(frozen=True)
 class Qwen3Model:
-    """一个可选的 Qwen3-ASR 文件。`min_valid`：小于这个数一定不完整。"""
+    """一个可选的 GGUF 识别模型文件。`min_valid`：小于这个数一定不完整。"""
 
     key: str
     repo: str
@@ -62,17 +62,25 @@ class Qwen3Model:
 
 
 #: 设置里的 `asr_model`；第一个是默认
-QWEN3_KEYS = ("0.6b", "1.7b")
+QWEN3_KEYS = ("0.6b", "1.7b", "cohere-nano")
 QWEN3_LARGE = Qwen3Model(
     "1.7b", "handy-computer/Qwen3-ASR-1.7B-gguf", "Qwen3-ASR-1.7B-Q5_K_M.gguf",
     1_517_290_464, 1_450_000_000,
     "034c557fe92ff8fcd9a9c041cbdaad347be0a86a58d3a348f63cf3f0180879d0",
     modelscope="aawdawd/Qwen3-ASR-1.7B-gguf")
+#: Cohere Transcribe 2 Nano（Apache-2.0）。和 Qwen3-ASR 用同一个运行库
+COHERE_NANO = Qwen3Model(
+    "cohere-nano", "handy-computer/cohere-transcribe-2.0-nano-gguf",
+    "cohere-transcribe-2.0-nano-Q8_0.gguf", 527_797_280, 500_000_000,
+    "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
+    modelscope="aawdawd/cohere-transcribe-2.0-nano-gguf")
 
 
 def qwen3_model(key: str = "0.6b") -> Qwen3Model:
     if key == QWEN3_LARGE.key:
         return QWEN3_LARGE
+    if key == COHERE_NANO.key:
+        return COHERE_NANO
     return Qwen3Model("0.6b", QWEN3_REPO, QWEN3_FILE, QWEN3_SIZE, QWEN3_MIN_VALID,
                       QWEN3_SHA256, MODELSCOPE_REPO)
 

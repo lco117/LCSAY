@@ -17,6 +17,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QPainte
 from PySide6.QtWidgets import QMenu, QWidget
 
 from ..i18n import tr
+from ..quiet import NewText
 from ..ui_common import _OVERLAY_HOLD_S, OVERLAY_NOTE_S, phase_status
 from .context import AppContext
 from .screens import ScreenKeeper
@@ -58,9 +59,16 @@ def caption_font(size: str, delta: int = 0) -> QFont:
     return font
 
 
+LOADED_S = 1.0               # 模型加载好了，绿点多留这么久再收
+LOAD_FAILED_S = 5.0
+
+
 def paint_capsule(painter: QPainter, tokens: Tokens, size: str, caption: tuple[str, str],
-                  status: str, level: float, bands: Sequence[float]) -> None:
-    """画一条胶囊（逻辑尺寸见 `SIZES`）。桌面悬浮条与 VR 悬浮条共用这一份。"""
+                  status: str, level: float, bands: Sequence[float], dot: str = "") -> None:
+    """画一条胶囊（逻辑尺寸见 `SIZES`）。桌面悬浮条与 VR 悬浮条共用这一份。
+
+    `dot`：小圆点固定用哪种颜色（Tokens 的字段名），空着就跟输入电平走。
+    """
     t = tokens
     spec = SIZES[size]
     w, h = float(spec["w"]), float(spec["h"])
@@ -78,7 +86,8 @@ def paint_capsule(painter: QPainter, tokens: Tokens, size: str, caption: tuple[s
     # 小圆点：有输入电平就是 accent，安静时是灰
     dot_r = max(3, int(h) // 10)
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(t.accent if level > DOT_LEVEL else t.dim))
+    painter.setBrush(QColor(getattr(t, dot) if dot
+                            else t.accent if level > DOT_LEVEL else t.dim))
     painter.drawEllipse(QRectF(pad, cy - dot_r, dot_r * 2, dot_r * 2))
 
     text_x0 = pad + dot_r * 2 + 9
@@ -212,6 +221,7 @@ class OverlayBar(QObject):
         self._visible = False
         self._caption = ("", "")
         self._status = "监听中"                 # msgid；绘制时才 tr
+        self._dot = ""                          # 圆点的固定颜色；空 = 跟输入电平走
         self._level = 0.0
         self._bands = SILENT                    # 画着的频谱柱：回落比声音慢
         self.capsule = _Capsule(self)
@@ -330,9 +340,9 @@ class OverlayBar(QObject):
         # 热区贴胶囊右端（往里缩 2 px，别贴到圆角外面）
         self.grip.move(x + self.width - GRIP_W - 2, y)
 
-    def show(self, text: str | None = None) -> None:
-        if text is not None and text != self._status:
-            self._status = text
+    def show(self, text: str | None = None, dot: str = "") -> None:
+        if text is not None and (text, dot) != (self._status, self._dot):
+            self._status, self._dot = text, dot
             self.capsule.update()
         if self._visible:
             return
@@ -380,7 +390,7 @@ class OverlayBar(QObject):
     def paint(self, widget: QWidget) -> None:
         painter = QPainter(widget)
         paint_capsule(painter, self.tokens, self.size, self._caption, self._status,
-                      self._level, self._bands)
+                      self._level, self._bands, self._dot)
         painter.end()
 
     # ---------- 菜单 ----------
@@ -406,6 +416,39 @@ class OverlayBar(QObject):
             window.deleteLater()
 
 
+class AutoHide:
+    """「很久没有新的文字就收起悬浮条」：桌面和 VR 悬浮条共用这一份规则。"""
+
+    def __init__(self, ctx: AppContext, clock: Callable[[], float]) -> None:
+        self.ctx = ctx
+        self.clock = clock
+        self._text = NewText(clock())
+        self._was_recording = False
+
+    def heard(self, text: str, final: bool = False) -> bool:
+        """识别出了这些字；返回是不是新的字（收起来之后，只有新的字才让它回来）。"""
+        return self._text.put(text, self.clock(), final)
+
+    def restart(self) -> None:
+        self._text.restart(self.clock())
+
+    def away(self, phase: object) -> bool:
+        """每次引擎状态来了都要问一次：现在该不该收着。"""
+        s = self.ctx.settings
+        started = phase == "recording" and not self._was_recording
+        self._was_recording = phase == "recording"
+        if started or not s.overlay_autohide:   # 刚打开这个开关的话，从现在起算
+            self.restart()
+        return (phase in ("recording", "finalizing")
+                and self._text.quiet_for(self.clock()) >= float(s.overlay_autohide_s))
+
+
+def overlay_tokens(ctx: AppContext) -> Tokens:
+    """悬浮条用哪套颜色：跟随主界面，或者固定深色 / 浅色。"""
+    mode = (ctx.settings.overlay_theme or "auto").lower()
+    return ctx.tokens if mode == "auto" else tokens_for(mode)
+
+
 class OverlayDriver(QObject):
     """按引擎状态与设置驱动悬浮条。"""
 
@@ -414,27 +457,32 @@ class OverlayDriver(QObject):
         super().__init__(parent)
         self.ctx = ctx
         self._idle_since: float | None = None
-        self._text_at = time.monotonic()        # 最后一次出字（或开始录音）的时刻
-        self._was_recording = False
+        self.autohide = AutoHide(ctx, time.monotonic)
+        self._was_loading = False
         self.bar = OverlayBar(self._tokens(), ctx.settings.overlay_size,
                               ctx.settings.overlay_opacity, ctx.settings.overlay_gap,
                               on_open_settings=on_open_settings,
                               on_disable=self._disable, parent=self)
         self._closed = False
         s = ctx.settings
-        self.bar.configure_history(s.overlay_enabled and s.overlay_history,
+        self.bar.configure_history(self.wanted and s.overlay_history,
                                    s.overlay_history_count, s.overlay_history_s)
         ctx.bridge.state.connect(self.on_state)
         ctx.bridge.engine_event.connect(self._on_event)
         ctx.theme_changed.connect(self._on_theme)
         ctx.saved.connect(self.apply_style)
 
+    @property
+    def wanted(self) -> bool:
+        """边说边粘贴时换成能拖能点的那一条（`dictation_window`），这条不出来。"""
+        s = self.ctx.settings
+        return bool(s.overlay_enabled and not s.dictation_paste)
+
     def _on_theme(self, _tokens: Tokens) -> None:
         self.apply_style()
 
     def _tokens(self) -> Tokens:
-        mode = (self.ctx.settings.overlay_theme or "auto").lower()
-        return self.ctx.tokens if mode == "auto" else tokens_for(mode)
+        return overlay_tokens(self.ctx)
 
     def apply_style(self) -> None:
         if self._closed:
@@ -442,9 +490,9 @@ class OverlayDriver(QObject):
         s = self.ctx.settings
         self.bar.configure_style(tokens=self._tokens(), size=s.overlay_size,
                                  opacity=s.overlay_opacity, gap=s.overlay_gap)
-        self.bar.configure_history(s.overlay_enabled and s.overlay_history,
+        self.bar.configure_history(self.wanted and s.overlay_history,
                                    s.overlay_history_count, s.overlay_history_s)
-        if not s.overlay_enabled:
+        if not self.wanted:
             self.bar.hide()
 
     def _disable(self) -> None:
@@ -457,47 +505,51 @@ class OverlayDriver(QObject):
     def _on_event(self, name: str, payload: object) -> None:
         if self._closed:
             return
-        if name == "caption" and self.ctx.settings.overlay_enabled:
+        if name == "caption" and self.wanted:
             data = payload if isinstance(payload, dict) else {}
             stable, tentative = str(data.get("stable") or ""), str(data.get("tentative") or "")
-            if (stable + tentative).strip():
-                self._text_at = time.monotonic()
-            self.bar.set_caption(stable, tentative)
-        elif (name == "published" and self.ctx.settings.overlay_enabled
+            fresh = self.autohide.heard(stable + tentative, bool(data.get("final")))
+            if fresh or self.bar.visible:       # 已经收起来了：同一句又认了一遍，别再冒出来
+                self.bar.set_caption(stable, tentative)
+        elif (name == "published" and self.wanted
               and isinstance(payload, dict) and payload.get("channel", "mic") == "mic"):
-            self._text_at = time.monotonic()    # 关了实时字幕的人只有这里才出字
+            self.autohide.restart()             # 关了实时字幕的人只有这里才出字
             self.bar.add_history(str(payload.get("src") or ""), str(payload.get("dst") or ""))
-        elif name == "overlay_note" and self.ctx.settings.overlay_enabled:
+        elif name == "overlay_note" and self.wanted:
             data = payload if isinstance(payload, dict) else {}
             self.bar.set_caption(str(data.get("text") or ""))
-            self._text_at = time.monotonic()
+            self.autohide.restart()
             self._idle_since = time.monotonic() + OVERLAY_NOTE_S
 
     def on_state(self, state: dict) -> None:
         if self._closed:
             return
-        s = self.ctx.settings
         phase = state.get("phase")
-        if not s.overlay_enabled:
+        if not self.wanted:
             self._idle_since = None
+            self._was_loading = False
             if self.bar.visible:
                 self.bar.hide()
             return
-        started = phase == "recording" and not self._was_recording
-        self._was_recording = phase == "recording"
-        if started or not s.overlay_autohide:   # 刚打开这个开关的话，从现在起算
-            self._text_at = time.monotonic()
-        if phase in ("recording", "finalizing") and self._quiet_too_long():
+        if self.autohide.away(phase):
             self._idle_since = None
             if self.bar.visible:
                 self.bar.hide()
         elif phase in ("recording", "finalizing"):
             self._idle_since = None
-            loading = bool(self.ctx.models is not None and self.ctx.models.loading)
-            self.bar.show(phase_status(state, loading)[0])
+            self._was_loading = False
+            self.bar.show(phase_status(state)[0])
             recording = phase == "recording"    # 收尾时麦克风已经关了，别停在最后一帧
             self.bar.set_audio(float(state.get("level") or 0.0) if recording else 0.0,
                                state.get("spectrum") if recording else None)
+        elif phase == "loading" or (self.ctx.models is not None and self.ctx.models.loading):
+            self._idle_since = None
+            if not self._was_loading:           # 只叫出来一次：中途点了「隐藏这一条」就别再冒出来
+                self._was_loading = True
+                self.bar.show(tr("加载模型…"), "warn")
+        elif self._was_loading:
+            self._was_loading = False
+            self._loaded(str(phase))
         elif self.bar.visible:
             # 句与句之间多留一会儿再收：短句连读时根本不闪
             now = time.monotonic()
@@ -507,11 +559,13 @@ class OverlayDriver(QObject):
                 self.bar.hide()
                 self._idle_since = None
 
-    def _quiet_too_long(self) -> bool:
-        """很久没出新字了：先收起来，来了新字再出现。"""
-        s = self.ctx.settings
-        return bool(s.overlay_autohide) and (
-            time.monotonic() - self._text_at >= float(s.overlay_autohide_s))
+    def _loaded(self, phase: str) -> None:
+        """加载结束：说一声结果再收起，失败的多留一会儿。"""
+        done = {"ready": ("就绪", "ok", LOADED_S), "error": ("加载失败", "danger", LOAD_FAILED_S)}
+        if self.bar.visible and phase in done:
+            text, dot, stay = done[phase]
+            self.bar.show(tr(text), dot)
+            self._idle_since = time.monotonic() + stay
 
     def close(self) -> None:
         if self._closed:

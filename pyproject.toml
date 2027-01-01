@@ -18,20 +18,21 @@ classifiers = [
   "Programming Language :: Python :: 3",
   "License :: OSI Approved :: GNU Affero General Public License v3",
   "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
   "Topic :: Multimedia :: Sound/Audio :: Speech",
 ]
 # 这里的下限只服务于「本地 pip install -e .」和 PyPI 上的元数据；CI 与出包不读它，
 # 读 requirements-lock.txt（带 sha256 的完整闭包，--require-hashes 安装）。
 dependencies = [
   # ASR 运行时：transcribe.cpp 的 Python 绑定（含 ggml CPU / Vulkan 原生库）
-  "transcribe-cpp==0.4.2",
+  "transcribe-cpp==0.6.0",
   "numpy>=1.26",
   # 语音段检测：Silero VAD v4 (ONNX)
   "onnxruntime>=1.17",
   # 麦克风采集
   "sounddevice>=0.4.6",
   # 系统声音采集（WASAPI 回环）：sounddevice 的 WasapiSettings 没有 loopback
-  "PyAudioWPatch>=0.2.12",
+  "PyAudioWPatch>=0.2.12 ; sys_platform == 'win32'",
   # 翻译：直接用 httpx 调 OpenAI 兼容端点（Index-Translate 与任意兼容端点共用）
   "httpx>=0.27",
   # OSC 输出到 VRChat chatbox
@@ -51,12 +52,14 @@ dependencies = [
   # 朗读：Windows 自带语音（WinRT）
   "edge-tts>=7.4",
   "miniaudio>=1.60",
-  "winrt-runtime>=4.2.1",
-  "winrt-Windows.Foundation>=4!10.0",
-  "winrt-Windows.Foundation.Collections>=4!10.0",
-  "winrt-Windows.Media.Control>=4!10.0",
-  "winrt-Windows.Media.SpeechSynthesis>=4!10.0",
-  "winrt-Windows.Storage.Streams>=4!10.0",
+  # 会话历史的录音压缩（内含 libsndfile，LGPL，独立 DLL）
+  "soundfile>=0.14",
+  "winrt-runtime>=4.2.1 ; sys_platform == 'win32'",
+  "winrt-Windows.Foundation>=4!10.0 ; sys_platform == 'win32'",
+  "winrt-Windows.Foundation.Collections>=4!10.0 ; sys_platform == 'win32'",
+  "winrt-Windows.Media.Control>=4!10.0 ; sys_platform == 'win32'",
+  "winrt-Windows.Media.SpeechSynthesis>=4!10.0 ; sys_platform == 'win32'",
+  "winrt-Windows.Storage.Streams>=4!10.0 ; sys_platform == 'win32'",
 ]
 
 [project.optional-dependencies]
@@ -149,6 +152,7 @@ files = [
     "src/lcsay/board.py",
     "src/lcsay/board_sources.py",
     "src/lcsay/langguess.py",
+    "src/lcsay/sentence_pages.py",
     "src/lcsay/partial.py",
     "src/lcsay/audio.py",
     "src/lcsay/cache.py",
@@ -233,5 +237,5 @@ show_error_codes = true
 #   onnxruntime / sounddevice / pyaudiowpatch  —— 无存根
 #   transcribe_cpp / pythonosc / openai / httpx / numpy —— 自带 py.typed，
 #   写进这里等于把真类型降级成 Any，反而更差。
-module = ["sounddevice", "pyaudiowpatch", "onnxruntime", "openvr", "miniaudio"]
+module = ["sounddevice", "pyaudiowpatch", "onnxruntime", "openvr", "miniaudio", "soundfile"]
 ignore_missing_imports = true

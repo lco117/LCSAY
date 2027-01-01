@@ -526,7 +526,7 @@ class VoiceDialog(QDialog):
         store = self.hub.store
         if store is not None:
             store.delete_print(print_id)
-            self.hub.changed.emit()
+            self.hub.deleted()
         self.reload()
 
     def _drop_many(self, ids: list[int]) -> None:
@@ -541,7 +541,7 @@ class VoiceDialog(QDialog):
         if store is not None:
             for print_id in ids:
                 store.delete_print(print_id)
-            self.hub.changed.emit()
+            self.hub.deleted()
             self.hub.ctx.flash(tr("已移除 {n} 条可疑样本", n=len(ids)))
         self.reload()
 

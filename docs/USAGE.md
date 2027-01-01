@@ -25,6 +25,7 @@ Remember to enable OSC on the VRChat side: **Action Menu → Options → OSC →
 |---|---|
 | `Shift+Alt+T` | Start / stop a segment |
 | `Shift+Alt+R` | Start / stop the speaker channel |
+| `Shift+Alt+B` | Bring the last subtitles back for another look (taken only with on-screen subtitles) |
 | `Shift+Alt+G` | Drag a box for screen OCR |
 | `Shift+Alt+X` | Stop speech (taken only while Read aloud is on) |
 | `Shift+Alt+V` | Interpreter on / off |
@@ -32,8 +33,9 @@ Remember to enable OSC on the VRChat side: **Action Menu → Options → OSC →
 | `Shift+Alt+Y` | Fix the chat bubble you just sent |
 | `Shift+Alt+Z` | Stop all sound effects that are playing |
 | `Shift+Alt+S` | Switch to the next scene (taken only once a scene is saved) |
+| `Shift+Alt+N` | Turn pasting while you speak on / off (can also be changed next to that switch) |
 
-Inside the LCSAY window there are a few fixed shortcuts as well (they are not global): `Ctrl+K` searches settings,
+Inside the LCSAY window there are a few fixed shortcuts as well (they are not global): `Ctrl+K` searches settings and runs actions,
 `Ctrl+F` searches the current page, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch pages.
 
 To change it: "General & about" → press **Capture** next to the hotkey, hit the combination you want
@@ -77,6 +79,7 @@ otherwise), nor user files such as `portable.txt`.
   the same setting as on the Translate and Speech pages.
 - The bubble in the middle shows exactly the text VRChat is showing right now. Speaking does not
   clear it; what is being recognized or translated appears below it. Long sentences turn pages
+  at the end of a sentence (at a comma only when one sentence is too long by itself),
   along with VRChat, with the character count (limit 144) and page number underneath.
 - The eraser at the top right of the bubble card clears the bubble above your head in VRChat; emptying the text while editing and saving clears it too.
 - The bars next to the bubble are a live spectrum of your microphone (low frequencies on the
@@ -119,6 +122,7 @@ write line by line below it and drag to reorder.
   music now playing (title, artist, position, progress bar), PC status (CPU model and load, memory, GPU load and model, GPU temperature),
   VRChat / LCSAY (world name, players, both languages, sentences today) and a divider line.
   Date and time can be used in parts (year, month, day, hour, minute, second, weekday, 12-hour clock). With a [plugin](#plugins) that adds board variables, the insert menu gets a "Plugins" submenu.
+  There are two countdowns: `{countdown:20m}` counts 20 minutes from the moment the board is turned on (turn the board off and on, or reopen the app, to restart). Use any time you like with `s`, `m`, `h` and `d`, alone or combined: `45s`, `20m55s`, `1h30m`, `1d`, and `{countdown:23:00}` counts down to 11 pm.
   When the player reports no position (NetEase Cloud Music, for example), the app estimates the elapsed time and looks up the song length on NetEase to draw the bar; on single-track repeat it starts counting again (it cannot see you dragging the player's bar, so it is an estimate).
 - **Character and line warnings**: the counter shows the real length; past 144 it says how much is over, and the excess is not sent. VRChat shows at most 9 lines, and word wrap counts, so from about 7 lines the page shows "about N/9 lines"; lines beyond 9 are not displayed (the line count is an estimate, the game font is not monospaced).
 - **Translate this line**: the button at the end of a line lets you pick a language and puts the translation on the next line; variables like `{time}` are kept as they are.
@@ -127,7 +131,8 @@ write line by line below it and drag to reorder.
 - **Several boards, several pages:** up to 20 boards with up to 10 rotating pages each; the time per page is adjustable.
   A page holds 9 lines / 144 characters.
 - **Speech comes first:** the board steps aside when you talk and returns after the chatbox has been idle for a while
-  (15 seconds by default).
+  (15 seconds by default). To keep it up all the time, turn on "Keep the board while I speak or type, with the translation below it" (off by default):
+  when space runs out, the board's bottom lines are dropped first, never the translation.
 - **Scenes** remember whether the board is on and which one is selected.
 - **Sharing:** "Copy as text" turns a board into a snippet; your friend imports it from the clipboard.
 
@@ -214,6 +219,9 @@ Press `Ctrl+K` or click the search box in the title bar, type a few letters and 
 setting and outlines it. Names, descriptions and drop-down options are all searchable. If the setting is hidden right
 now (for example it belongs to a translation engine you haven't picked), you are told to turn on the related option first.
 
+It runs actions too: start talking, turn the speaker channel or interpreting on and off, clear the bubble, switch scenes or themes, and so on.
+These are marked "Action" on the right, together with their hotkey if they have one.
+
 ### UI and themes
 
 seventeen pages in the left sidebar: **Home, History, Statistics**; under "Recognize & translate" **Speech
@@ -240,7 +248,7 @@ Korean, Segoe UI otherwise); the others fill in missing glyphs.
 
 The UI language is switched under "General & about → UI language" — 7 of them (中文 / English / 日本語 /
 Deutsch / 한국어 / Español / Русский), applied immediately. New installs start in English and the
-first-run wizard asks.
+first-run wizard asks. The wizard has four steps: language, VRChat's OSC, microphone, and the audio output to listen to.
 
 ![English UI](assets/ui-dark-en.png)
 
@@ -271,15 +279,16 @@ There, phrases shorter than 1 second still go by silence only.
 
 **Several voices** (Several people talking at once card, on by default): when someone cuts in or talks over, the sentence is marked in the subtitles and the
 chat window. A model of about 7 MB, downloaded on first use, decides this on your PC; it extracts no voiceprints and saves no
-audio. It only marks the sentence, it does not split the two people's words.
+audio. It only marks the sentence, it does not split the two people's words. A quick "uh-huh" or "ooh" on the side does not count; the line keeps the name of whoever is talking.
 
 **When several people talk at once, separate them by direction** (same card, experimental, on by default): when two people talk over each other from
 different directions, the line is split into two when it ends, each recognized and translated on its own. Two people at most; it
-helps little when both are in nearly the same direction, and does nothing with several programs selected or with Edge online recognition.
+helps little when both are in nearly the same direction, leaves out a side that is only "uh-huh" or "ooh", and does nothing with several programs selected or with Edge online recognition.
 
-**Move subtitles to where the sound comes from** (off by default): when someone speaks on your left, the subtitle appears on the left
-of the screen and stays there when they finish. The toolbar on the subtitles has the same switch. Front and back cannot be told
-apart; sounds behind you stay in the middle. VR subtitles have a separate arrow. Distant voices can be skipped by level.
+**Show subtitles on the speaker's side** (off by default): when someone speaks on your left, the subtitle appears on the left
+of the screen and never moves after that. The next line reuses the same spot unless the direction really changed. The toolbar on the
+subtitles has the same switch. Front and back cannot be told apart; sounds behind you stay in the middle. VR subtitles have a separate
+arrow. Distant voices can be skipped by level.
 
 **Label who is speaking by reading name tags** (experimental, off by default): while someone speaks, the app looks at the VRChat window now
 and then, reads the lit name tag and shows the name only if it matches the instance list; when unsure it shows nothing. Turning it on
@@ -287,9 +296,28 @@ for the first time downloads an image recognition model of about 30 MB (shared w
 minimize VRChat; it may be windowed or behind other windows. Captures are not saved or uploaded. Names appear where "Show speaker" puts them, so turning this on turns that on too. On Windows 10,
 name tags covered by subtitles can't be read while VRChat is in front. Recognized names are also saved in the session history (unless recording
 of joins and leaves is off). With speaker identification on, a voice whose recent lines mostly match the same name (at least two) uses that name from then on; labels you set
-yourself are never changed. When the speaker's tag is out of view but someone behind them is lit up, a voice the app already knows is labeled by
-voice, not as the person behind; if the tag and the voice clearly disagree, no name is shown. Without speaker identification, or for the first few
-lines of an unfamiliar voice, it may still be unable to tell. "Check name tags every" sets the interval: shorter misses fewer short lines but uses more CPU.
+yourself are never changed.
+When only one name tag is lit for the whole line, the tag decides, unless this voice has already matched someone else three times or more (usually the
+speaker has walked up close, their tag is out of view, and the lit one belongs to someone behind). If that person already has three or more voice samples
+and the line sounds nothing like them, their name is not used either. When several are lit, a known voice is labeled by
+voice, and if the two clearly disagree, no name is shown. Without speaker identification, or for the first few lines of an unfamiliar voice, the person
+behind may still be shown.
+For people recognized by name tag, a voice sample is saved automatically only when the tag and the voice agree. The first one needs two lines in the same
+voice that both match the same tag. This only decides what is saved as a sample: a line said while their tag is lit shows the name even the first time you
+meet. Lines from someone new whose tag wasn't seen stay blank until the voice is known, then get filled in. Lines that are
+too short, or have someone else talking over them, are never saved as samples.
+When only you and one other person are in the instance, everything you hear is labeled as that person from the first word, whether or not their tag can be
+seen. This needs the audio source set to VRChat only, the instance list on, and either name tag reading or speaker identification on. The second or two after
+someone leaves doesn't count, so their last words aren't given to the person who stayed. Videos and NPCs in the world are labeled as that person too at first;
+once the person has three or more voice samples, lines that sound nothing like them are no longer labeled, and earlier wrong ones are taken back. With speaker
+identification on, long lines labeled this way (4 seconds or more) are saved as that person's voice samples. The first one waits until the same voice has said
+two long lines; after that, only lines that match the existing samples are saved. Short lines and lines with someone else talking over them are not.
+Mistakes correct themselves: when the same voice later matches another name several times, the voiceprints and lines filed under the wrong person move
+over. Wrong samples are removed, and the lines they labeled are checked again; if no one matches, the name is taken off. One line labeled by hand counts
+as three name tag matches.
+Once a voice is linked to a name, it is not compared while that person is not in the instance. "Only learn new voices when their name tag is seen; leave
+unnamed voices unlabeled" (off by default) stops numbering unknown voices and leaves the unnamed ones collected earlier out of the comparison. "Check name tags every" sets the interval: shorter misses fewer short lines but uses more CPU.
+People far away have name tags too small to read, and they are easily mistaken for the speaker, so tags shorter than 5.5% of the picture height are skipped by default. "Only name tags at least this tall" changes that (0 looks at tags of any size); adjust it if you changed the name tag size in VRChat.
 
 Since 1.5.3 the channel is shown as **on-screen subtitles** by default (switch back to the chat window on the Speaker page):
 
@@ -298,6 +326,8 @@ Since 1.5.3 the channel is shown as **on-screen subtitles** by default (switch b
 Subtitles float below the middle of the screen and share their settings between desktop and VR. Hover for a toolbar
 (drag, settings, lock, close). Three sentences by default (1–15), longer ones stay longer. Fonts, colours, outline,
 background, alignment, width, time and speaker labels are adjustable. They cannot cover exclusive-fullscreen games.
+While locked, pointing the mouse at them fades them so you can see and click what's behind, such as VRChat's text box (can be turned off).
+Missed something? `Shift+Alt+B` brings the last few lines back for a while.
 
 **Show what I say here too** (Speaker channel page, off by default): your own speech also appears in the subtitles and
 the chat window, original and translation together. It changes only what is shown, not what is sent.
@@ -325,6 +355,20 @@ the people panel. Screen translation results are not logged.
 
 **Export and import:** the “···” menu in the title row has “Import sessions”, “Export all sessions” and “Select sessions to export” (tick cards, then “Export selected”); the “···” on a single card exports just that session. The export is one `.lcsay.zip` with every line (source and translation) and a readable transcript; “Also export recordings” adds the audio of each line. Voiceprints are never included, and imported people have names only.
 
+**Searching:** whatever you type in `Ctrl+K`, the last result searches the session history for it. While you search in the list, each card shows the line that matched. Opening it lists only the matching lines; "Show context" next to a line takes you back to that point in the conversation.
+
+**Summarizing a session:** pick "Summarize this session…" in the "···" menu of a session card, then press "Summarize". You get a few points: what was talked about, what was planned, what to remember. The text goes to the translation service you chose, with speaker names replaced by numbers first; the result is saved with the session and can be searched. A language model writes it, so check dates and times against the original lines. Services that only translate (DeepL, Edge and so on) and the local translation model can't do this; use the default engine or an OpenAI-compatible endpoint.
+
+**Explaining a line:** right-click someone else's line and pick "Explain this sentence" for its meaning, the hard words and the tone.
+
+**Moving your settings:** "General & about → Export and import settings". Keys, devices, history and sound files are not included. Your current settings are saved as `config-before-import.json` in the data folder before an import.
+
+**Making an image of a conversation:** right-click a line and pick "Make an image of this conversation". Choose how many lines before and after to include, then copy it or save it as a PNG. Names, the world and date, and the photo taken at the time are left out unless you switch them on. The image is made on your PC and never uploaded.
+
+**Saving a session as a web page:** pick "Save as a web page…" in the "···" menu of a session card. The conversation and the worlds you visited go into one `.html` file; double-click it to open it in your browser, no internet needed. Photos taken at the time are left out unless you tick the box. The page has a search box (click a hit to jump to its place in the full conversation) and a switch for both languages, the original or the translation; click a photo to enlarge it. If you leave names out, avatars show A, B, C instead.
+
+**Photos** (off by default, turn it on in "Recording settings"): photos taken with the VRChat camera while LCSAY was open appear in the conversation at the moment you took them, on the right with your avatar like your own messages (read from VRChat's own photo folder, including a folder you changed in VRChat). Click to open the original, right-click to copy it or open its folder; "Photos" in the filter row shows only the pictures. Steam screenshots (F12) are kept in Steam's own folder; turn on "Also show Steam screenshots (F12)" to include them (VRChat only, no other games). Renamed files can't be matched.
+
 “Recording settings” covers history and audio; the speaker identification switch is on the Speaker
 channel page:
 
@@ -332,6 +376,7 @@ channel page:
 |---|---|---|
 | Keep session history | on | Text only |
 | Save audio of each line | off | Click a bubble to replay it; kept 30 days and at most 2 GB by default, favorite sessions are never cleaned up |
+| Audio format | Opus 24k | About 10.6 MB per hour of speech; each option shows its size. The button below it compresses old recordings to the chosen format; it can be stopped and resumed any time |
 | Identify speakers on the speaker channel | off | Once on, the model (about 35 MB) downloads automatically the first time you use the speaker channel, or manually on the Speaker channel page |
 
 With speaker identification on:
@@ -391,7 +436,7 @@ route and has the “Install VB-CABLE” button.
   translation stays above if both fit, and the full sentence replaces it when you stop. The separate
   "show recognized text" switch was removed.
 - **Two languages in the chatbox** (Home page, next to Style): adds a second target; each translation
-  gets its own line, with the original (no parentheses) third. Twice the translation usage, more paging past 144 characters, and no pinyin while on.
+  gets its own line, with the original (no parentheses) third. Twice the translation usage, and more paging past 144 characters: every page then carries both languages, and the original is left out when it does not fit in one bubble.
 - **Speech language**: same as the chatbox by default. With another language each sentence sends two
   translation requests at once, one to read and one for the chatbox (twice the translation usage).
 - The voice follows the speech language, or pick one yourself; the volume slider is on the top card and also
@@ -401,6 +446,12 @@ route and has the “Install VB-CABLE” button.
   but send the translation to Microsoft or Fish Audio and are slower. Edge uses an unofficial endpoint
   that may stop working. Fish needs your own API key (or the FISHAUDIO_API_KEY variable) and starts with the free model and a default
   voice; paste a fish.audio link or ID into “Voice ID” to change it. On failure the Windows voice is used.
+  DeepSeek needs your own key (leave it empty if translation already uses DeepSeek directly), bills per character,
+  speaks 10 languages and has no speed control. Alibaba Cloud Model Studio also needs a key (leave it empty to use the
+  one from the Speech page, or the DASHSCOPE_API_KEY variable) and is billed by usage; Flash starts sooner, Plus sounds
+  better but reads only Chinese and English, so other languages go to Flash. The small local model works offline and needs no key; it speaks only
+  Japanese and Mandarin and is downloaded when first chosen (12 / 18 MB). Other languages, and Chinese with English
+  words in it, use the Windows voice.
   To send an online engine through a proxy, turn on its local-proxy switch on the same page.
 - **Only for yourself**: turn off “The other side hears the speech” and it plays only on your playback device,
   while others still hear your own voice. Works without VB-CABLE.
@@ -416,7 +467,17 @@ Enter translates the text into the chat bubble, reads it aloud and records it li
 The bar closes itself and returns focus to the game; `↑` `↓` bring back earlier entries.
 Exclusive full-screen games cover the bar; use borderless window mode.
 
-"☆ Save as phrase" keeps up to 9 lines; click one or press `Alt+number` to send, right-click to delete.
+Shortcuts while typing (both boxes): `@` lists the people in the room and inserts the name without the @; `/` at the start inserts a saved phrase. Keep typing to filter, `Tab` or Enter picks, `↑` `↓` move (`W` `S` too, before you type a filter), `Esc` closes the list.
+Names come from the VRChat room list, read from local logs only. They are translated with the sentence, so a few may come out spelled differently.
+
+"No translation" next to the box sends exactly what you type; click again to translate. It resets when the app restarts.
+With text-to-speech on, untranslated text is read aloud only if it is in the reading language.
+
+The ☆ at the right end of both boxes opens your phrases: send, save (up to 9) or delete them, or pick a ready-made one.
+In the input bar, `Alt+number` sends one directly. In VR,
+open the LCSAY window and click it there. The first three can be bound to VR controller shortcuts ("VR headset" page, action
+"Send phrase 1"): reach for your ear to send "Sorry, I didn't catch that", for example. You can also right-click something
+you said (home page or session history) and pick "Save as phrase"; `Ctrl+K` finds every phrase.
 
 ### Desktop pet
 
@@ -511,6 +572,7 @@ The **Readings** page, under "Display & send":
 A **single-line capsule** at the bottom of the screen: status dot, confirmed captions plus the
 part still being guessed, and a microphone spectrum. It is click-through; only a small grip at the right
 end opens a menu (open settings / close overlay / hide this time).
+It also appears while the recognition model loads: yellow dot while loading, green when ready, red if it failed.
 
 ![Overlay · dark · medium](assets/overlay-dark.png)
 
@@ -523,10 +585,22 @@ The bottom group on the Send & overlay page switches it off or tunes it:
 | Overlay size | Small / Medium / Large | |
 | Overlay theme | Follow app / Dark / Light | Follows the app by default |
 | Opacity / bottom gap | 0.3–1.0 / 0–400 px | Opacity 0.92 by default |
+| Hide the overlay when there has been no new text for a while | On/Off (off by default) | You choose how long, 60 s by default. It also hides while recording and comes back as soon as you say something new; the VR overlay does the same |
 
 Status only, before any captions (large):
 
 ![Overlay · status only](assets/overlay-large.png)
+
+### Voice typing
+
+Types what you say straight into other programs. The settings are in the Voice typing card on the
+Send & overlay page:
+
+| Setting | Values | Notes |
+|---|---|---|
+| Paste into the current window while I speak | On/Off (off by default) | Words are pasted as soon as they are confirmed, and the rest follows when the sentence ends (with Edge online recognition, each sentence is pasted when it ends). The original text is pasted, without waiting for the translation. Text goes into whichever window you are using at that moment; to keep a sentence in the window it started in, click the gear on the overlay and turn on "If I switch windows mid-sentence, wait until I switch back to paste the rest" (off by default, waits up to 1 minute). While this is on, the bottom overlay stays on screen with a mic button, a gear (common settings) and × (stop pasting); you can drag it, and clicking it leaves the cursor in the window you are typing in. "Auto-paste" and "When to paste" under Clipboard are disabled meanwhile |
+| Stop recording automatically when I have been quiet for a while | On/Off (off by default) | A recording you started with a single press stops after this long without new words, in case you forget it. Hold to talk and following the in-game mic are left alone |
+| Stop after silence of | 1–1000 s (30 by default) | When recognition only gives text after a whole sentence, it waits a little longer, so it never stops while you are talking |
 
 ### Clipboard
 
@@ -536,7 +610,6 @@ These clipboard-related settings live on the Send & overlay page:
 |---|---|---|
 | Also write to the clipboard | On/Off | Writes each published line to the clipboard |
 | Clipboard content | Translation / Source (ASR) / Translation (source) | Which text gets written |
-| Paste into the current window while I speak | On/Off (off by default) | Use it as voice typing: words are pasted as soon as they are confirmed, and the rest follows when the sentence ends (with Edge online recognition, each sentence is pasted when it ends). The original text is pasted, without waiting for the translation. While this is on, the next two settings are disabled |
 | Auto-paste into the focused window | On/Off (off by default) | Sends one Ctrl+V to the **focused window** after writing |
 | When to paste | Once per session / Every line | The first does not interrupt typing and joins your sentences into one paragraph; the second suits line-by-line review |
 | Paste delay (ms) | 0–5000 (250 default) | Gives the target window time to take focus |
@@ -596,7 +669,7 @@ never launches it for you.
 | Settings in VR | Press the system button to open the SteamVR dashboard and pick the LCSAY icon. Scroll with the thumbstick, or hold the trigger and drag up or down |
 | Window in game | No SteamVR menu needed: bring both hands together in front of you, hold both triggers and pull apart. The window appears, sized by how far you pull. Hold both with hands apart and bring them together to close. Point and pull the trigger to click, drag to scroll. The game receives these trigger pulls too. The **VR** page also has “raise a controller above your head” (off by default) |
 | YiYi in VR | Turn it on in the **VR** page (off by default): the mascot follows your view, only you can see it, and its bubble keeps the latest translation (up to 60 s). Sliders set position and size. The bubble switches follow the Desktop pet page. Point a controller at it (it grows and buzzes) and pull the trigger to show / hide the window |
-| Translate a region | Off by default; turn it on on the **VR** page. Raise a controller to your forehead and pull the trigger: the view freezes. Point the same controller, hold the trigger and drag a box, release to recognize. The translation covers the original text and stays there when you turn your head; forehead + trigger again dismisses it. Uses the Screen translation model and source language |
+| Translate a region | Off by default; turn it on on the **VR** page. Raise a controller to your forehead and pull the trigger: the view freezes. Point the same controller, hold the trigger and drag a box, release to recognize. The translation covers the original text and stays there when you turn your head; texts at different distances each get their own spot (up to four), and slanted text gets a slanted translation; forehead + trigger again dismisses it. Uses the Screen translation model and source language |
 | Speaker window | On by default, at the lower right of your view (follows head). Change it on the **VR** page: left wrist, lower right of view (follows head), follows your body (stays put when you look up or down), or fixed in space (“Bring in front of me” re-places it). With the SteamVR menu open, point the laser at the window, hold the trigger and drag it; the position is remembered per mode (“Reset position” clears it). A slider sets the size. Shown while the speaker channel is listening or the SteamVR menu is open |
 
 Not available from VR: minimise / close / drag the window, file export, recording keyboard
@@ -639,9 +712,9 @@ The settings people actually touch:
 | `translate_proxy_port` | `7897` | Local HTTP proxy port |
 | `osc_listen_port` | `9001` | Receive port for mute sync |
 | `concurrency` | `2` | Translation workers; 2 halves the lag when the endpoint is slow |
-| `batch_sentences` | `3` | Max sentences per chatbox message |
+| `batch_sentences` | `2` | Max sentences per chatbox message |
 | `merge_below_chars` | `50` | If the previous message is shorter than this, append to it |
-| `min_interval_s` | `3.5` | Minimum dwell per chatbox message (too small = messages overwrite each other) |
+| `min_interval_s` | `1.5` | Minimum dwell per chatbox message (too small = messages overwrite each other) |
 | `timeout_s` | `12` | Total time limit per translated sentence (seconds) |
 | `translate_enabled` | `true` | Off = what you say is sent as recognized, untranslated (speaker channel and screen translation are unaffected) |
 | `show_source` | `true` | Append "(original)" after the translation |
@@ -653,6 +726,10 @@ The settings people actually touch:
 | `clipboard_mode` | `translation` | Clipboard content: `translation` / `source` / `both` |
 | `clipboard_auto_paste` | `false` | Auto Ctrl+V into the focused window |
 | `dictation_paste` | `false` | Paste what you say into the current window as you speak |
+| `dictation_same_window` | `false` | While voice typing, if you switch windows mid-sentence, paste the rest only after you switch back (waits up to 1 minute) |
+| `dictation_autostop` | `false` | While voice typing, stop recording after a long time without new words |
+| `dictation_autostop_s` | `30` | How long without new words before it stops (seconds, 1–1000) |
+| `dictation_x` / `dictation_y` | `-1` | Position of the overlay while pasting as you speak; `-1` = bottom centre of the main screen |
 | `clipboard_paste_when` | `session` | `session` (once per session) / `each` (every line) |
 | `clipboard_paste_delay_ms` | `250` | Delay before pasting |
 | `overlay_size` | `medium` | Overlay size: `small` / `medium` / `large` |
@@ -686,6 +763,20 @@ Choose "DeepL", "Google Translate" or "Microsoft Translator (official API)" in t
   at Google's prices.
 - Microsoft: the key of an Azure Translator resource. "Region" is the location of the resource
   (for example `eastasia`); leave it empty for a global resource.
+
+### Matching your bubble language to whoever is talking
+
+Off by default; turn it on in the "Languages" card of the Translation service page. It needs the speaker channel. When
+people talk Japanese your bubble goes out in Japanese, when they talk English it switches to English, and the overlay bar
+says so. It switches only when at least 4 of the last 5 foreign sentences are in the same language; people speaking your
+own language don't count. A target language you pick yourself stays until the others change language or you change rooms.
+
+### Using the last few sentences as context
+
+Off by default; turn it on on the Translation service page. Up to 3 sentences said on the same channel within the past minute are shown to the model together with
+their translations, so "it", "that one" and the subjects Japanese tends to drop come out right more often. It only
+applies to language-model engines: the default engine, the local model and OpenAI-compatible endpoints. Pay-per-use
+services charge slightly more input.
 
 ### Keyless backup engines
 

@@ -16,7 +16,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from .. import asr_bench, gpulib, model_cleanup, speaker_models
 from ..asr import SENSEVOICE
-from ..engine import PHASE_IDLE, PHASE_READY, PHASE_RECORDING, EngineError
+from ..engine import PHASE_ERROR, PHASE_IDLE, PHASE_READY, PHASE_RECORDING, EngineError
 from ..i18n import tr
 from ..models import ModelDownloader, model_status
 from ..paths import human_mb
@@ -105,7 +105,8 @@ class ModelController(QObject):
         minutes = int(self.ctx.settings.asr_idle_unload_min or 0)
         engine = self.ctx.engine
         if (minutes <= 0 or engine is None or engine.asr is None or self.loading
-                or engine.phase not in (PHASE_IDLE, PHASE_READY) or engine.speaker_active()):
+                or engine.phase not in (PHASE_IDLE, PHASE_READY, PHASE_ERROR)
+                or engine.speaker_active()):
             self._idle_since = None
             return False
         now = time.monotonic() if now is None else now
@@ -408,7 +409,8 @@ class ModelController(QObject):
         log.info("识别后端变了，按新后端重载")
         self.start_load(auto=True, force=True)
 
-    def model_changed(self, previous: str, mirror: str | None = None) -> None:
+    def model_changed(self, previous: str, mirror: str | None = None,
+                      previous_backend: str = "") -> None:
         """Qwen3-ASR 换了大小：下载过就按新的重新加载；没下载过先问，不下就换回 `previous`。"""
         status, host = self._status(), self.ctx.host
         if status["present"] or host is None:
@@ -421,8 +423,12 @@ class ModelController(QObject):
                 self.start_download(mirror)
                 return
             self.ctx.settings.asr_model = previous
+            if previous_backend:                # 连同在哪跑一起换回去
+                self.ctx.settings.asr_backend = previous_backend
             self.ctx.schedule_save()
             self.ctx.settings_changed.emit("asr_model")
+            if previous_backend:
+                self.ctx.settings_changed.emit("asr_backend")
             self.refresh()
 
         host.choice(tr("下载这个识别模型？"),

@@ -10,6 +10,7 @@ import pytest
 from lcsay import vision_name
 from lcsay.ocr import Box, OcrResult
 from lcsay.pin_model import Row
+from lcsay.settings import Settings
 from lcsay.ui.pin_window import PinFeed
 from lcsay.vision_name import (
     LitReader,
@@ -126,6 +127,35 @@ def test_only_lit_tags_are_read_and_a_known_tag_is_not_read_twice():
     now[0] += 60
     lit.read(reader, _frame((1110, 1, CYAN)))
     assert reader.reads == 2
+
+
+def test_a_tag_too_small_to_read_is_not_looked_at():
+    """`_frame` 里的牌子高 100，画面高 900：占 11%。"""
+    reader, least = _Reader("Alice"), [0.12]
+    lit = LitReader(lambda: 0.0, lambda: least[0])
+    frame = _frame((500, 0, CYAN))
+    assert lit.read(reader, frame) == [] and reader.reads == 0
+    assert (lit.rings, lit.small) == (0, 1)
+    least[0] = 0.10                                     # 设置改了马上算数
+    assert [tag.text for tag in lit.read(reader, frame)] == ["Alice"]
+    assert (lit.rings, lit.small) == (1, 0)
+
+
+def test_a_line_whose_lit_tags_are_all_far_away_says_so(caplog):
+    caplog.set_level(logging.INFO)
+    now = [0.0]
+    watch = NameWatch(lambda: _Reader("Alice"), lambda: ["Alice"], lambda _name, _data: None,
+                      lambda: _frame((800, 0, CYAN)), lambda: now[0], smallest=lambda: 0.2)
+    while now[0] < 1.0:
+        watch.hear(0.0)
+        for thread in threading.enumerate():
+            if thread.name == "name-tags":
+                thread.join(5)
+        now[0] += 0.064
+    watch.finish(7, "你好")
+    assert "没标：亮着的名牌都太小" in caplog.text
+    assert Settings().spatial_name_min_pct == 5.5
+    assert Settings.from_dict({"spatial_name_min_pct": 99}).spatial_name_min_pct == 20.0
 
 
 def test_another_tag_in_the_same_place_is_read_again():
@@ -399,6 +429,37 @@ def test_the_history_hears_who_was_lit_even_when_nobody_is_named():
     assert [(got[1], got[2], set(got[3])) for got in told] == [("", False, {"Alice", "Bobby"})]
 
 
+def test_the_only_other_person_in_the_room_is_named_at_once():
+    told = []
+    watch, say, out = _watch(_Reader("Alice"), lambda: _frame(), roster=("Alice",))   # 看不到牌子亮
+    watch._named = lambda *got: told.append(got)
+    watch.only("Alice")
+    watch.only("Alice")
+    assert out == [{"name": "Alice", "line": 0, "src": "", "final": False}]  # 一开口就标，只报一次
+    watch.voice(9)                                  # 声音还不认得：不撤回
+    say(0.0, 1)
+    watch.finish(1, "嗯", only="Alice")
+    assert out[-1] == {"name": "Alice", "line": 1, "src": "嗯", "final": True}
+    line, name, seen, _lit, _alone, only = told[-1]
+    assert (line, name, seen, only) == (1, "Alice", False, True)     # 不算看到的
+
+    watch.only("Alice")
+    watch.finish(2, "我来了")                       # 说到一半进来了第三个人：撤回
+    assert out[-1] == {"name": "", "line": 2, "src": "我来了", "final": True} and len(told) == 1
+
+    watch.only("Alice")
+    for _ in range(3):
+        watch.flat(0.1)                             # 没有位置的声音：世界里的视频、旁白
+    watch.finish(3, "欢迎光临", only="Alice")
+    assert out[-1]["name"] == "" and len(told) == 1
+
+    watch.only("Alice")
+    watch.drop()                                    # 没认出字：挂着的名字撤回，下一句重新标
+    assert out[-1]["name"] == ""
+    watch.only("Alice")
+    assert out[-1]["name"] == "Alice"
+
+
 def test_a_guess_always_gets_a_final_answer():
     watch, _say, out = _watch(_Reader("Alice"), lambda: None)
     watch.hear(0.0)
@@ -411,10 +472,13 @@ def test_a_known_voice_keeps_its_name_until_the_tags_disagree_again_and_again():
     """说话的人离得近，自己的名牌在画面外，亮着的是身后的人：一两句不算数。"""
     plates = [(800, 0, CYAN)]
     watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame(*plates))
-    for line in (1, 2):
+    for line in (1, 2, -1):
         say(0.0, 1)
         watch.voice(5)
         watch.finish(line, "句")
+        plates[0] = (800, 0, None)
+        say(None, 25)
+        plates[0] = (800, 0, CYAN)
     names = []
     for line in (3, 4, 5):
         plates[0] = (800, 1, None)
@@ -437,19 +501,44 @@ def test_someone_lit_behind_now_and_then_does_not_take_over_a_voice():
         assert out[-1]["name"] == "Alice"
         plates[0] = (800, 1, None)
         say(None, 25)
-        if line >= 2:                               # 之后她走近了，自己的牌子在画面外
+        if line >= 3:                               # 之后她走近了，自己的牌子在画面外
             plates[0] = (800, 1, CYAN if line % 2 else None)
         else:
             plates[0] = (800, 0, CYAN)
 
 
-def test_a_voice_the_history_knows_is_not_given_to_whoever_stands_behind():
-    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame((800, 1, CYAN)))
+def test_a_voice_the_history_knows_stands_while_several_tags_are_lit():
+    watch, say, out = _watch(_Reader("Bobby", "Carol"),
+                             lambda: _frame((800, 0, CYAN), (1400, 1, CYAN)),
+                             ("Alice", "Bobby", "Carol"))
     for line in range(1, 6):
         say(0.0, 1)
         watch.voice(5, "Alice")                     # 会话历史里记着：这个声音是 Alice
         watch.finish(line, "句")
         assert out[-1] == {"name": "Alice", "line": line, "src": "句", "final": True}
+
+
+def test_the_only_lit_tag_beats_a_voice_that_was_never_checked():
+    """声纹认错的时候：当面只有一个人亮着，就是他。"""
+    told = []
+    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame((800, 1, CYAN)))
+    watch._named = lambda *got: told.append(got)
+    say(0.0, 0.3)
+    watch.voice(5, "Alice")
+    say(0.0, 1)                                     # 会话历史认得的声音也要看一眼
+    watch.finish(1, "句")
+    assert out[-1] == {"name": "Bobby", "line": 1, "src": "句", "final": True}
+    assert (told[-1][1], told[-1][2], told[-1][4]) == ("Bobby", True, "Bobby")
+
+
+def test_two_lit_tags_are_not_a_lone_one():
+    told = []
+    watch, say, _out = _watch(_Reader("Alice", "Bobby"),
+                              lambda: _frame((800, 0, CYAN), (1400, 1, CYAN)))
+    watch._named = lambda *got: told.append(got)
+    say(0.0, 1)
+    watch.finish(1, "句")
+    assert (told[-1][1], told[-1][4]) == ("Alice", "")
 
 
 def test_two_separate_pauses_also_give_away_an_open_mic():
@@ -557,6 +646,37 @@ def test_real_names_beat_voice_numbers_but_not_known_voices():
     feed.set_speaker("你好", "小艾", "#fff", 5, named=True)
     feed.set_name_guess("Alice", 5, "你好", True)
     assert row.speaker == "小艾"
+
+
+def test_a_name_keeps_one_color_from_the_first_time_it_is_seen():
+    """以前名牌先标上名字时没有颜色，等声音认出来才上色：每说完一句，字就白一下再变回来。"""
+    feed = PinFeed()
+    feed.update_caption("你", "")
+    feed.set_provisional("Alice", "#c466a8", named=True)
+    row = feed.rows[-1]
+    assert (row.speaker, row.speaker_color) == ("Alice?", "#c466a8")
+    feed.finish_caption("你好", 5)
+    feed.set_name_guess("Alice", 5, "你好", True)
+    assert (row.speaker, row.speaker_color) == ("Alice", "#c466a8")
+    feed.set_speaker("你好", "Alice", "#c466a8", 5, named=True)
+    assert row.speaker_color == "#c466a8"
+
+    feed.set_name_guess("Bob")                      # 声音还不认识的人，名牌一标上就有颜色
+    feed.update_caption("哦", "")
+    first = feed.rows[-1].speaker_color
+    assert first and first != "#c466a8"
+    feed.finish_caption("哦哦", 6)
+    feed.set_speaker("哦哦", "Bob", "#2fb67f", 6, named=True)
+    assert feed.rows[-1].speaker_color == first     # 后来声音也认识了，颜色不换
+
+
+def test_name_tag_uses_the_name_i_gave_that_person():
+    feed = PinFeed()
+    feed.know_person("小艾", "Alice", "#c466a8")
+    row = _said(feed)
+    feed.set_name_guess("Alice", 5, "你好", True)
+    assert (row.speaker, row.speaker_color) == ("小艾", "#c466a8")
+    assert feed.clear() is None and not feed._alias
 
 
 def test_lines_said_at_the_same_time_each_take_the_tag_on_their_side():

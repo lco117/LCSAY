@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from . import fonts
 
@@ -120,9 +120,13 @@ class Row:
     mine: bool = False
     #: 这一句里混了几个人的声音：标「多人」
     crowd: bool = False
+    #: 插件写进来的一行提示，不是谁说的话
+    note: bool = False
     #: 空间音频：这句话的声像（-1 左 … +1 右，None = 没量到）与远近档（near / mid / far）
     pan: float | None = None
     dist: str = ""
+    #: 界面量过的高度：(量的时候是什么样, 高度)，见 `PinDelegate.tall`
+    measured: tuple = field(default=(), repr=False, compare=False)
 
     def shown(self) -> tuple[str, str, str, str]:
         """(原文, 原文注音行, 译文, 译文注音行)；同行排版时注音并进正文。"""

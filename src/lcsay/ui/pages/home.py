@@ -61,20 +61,22 @@ from ...ui_common import (
     button_label,
     phase_status,
 )
-from .. import icons
+from .. import icons, phrase_menu
 from ..context import AppContext
 from ..controllers import ensure_controllers
+from ..dialogs.ask_card import add_line_actions
 from ..forms import AutoOption, lang_options
 from ..theme import Tokens, current_tokens
 from ..widgets.chatbox import ChatboxBubble
 from ..widgets.controls import Combo, ToggleSwitch
 from ..widgets.indicators import LevelMeter, StatusPill
+from ..widgets.news_strip import NewsStrip
 from ..widgets.pills import ForkArrow, PillButton, PillCombo, TitleRow, TogglePill
 from ..widgets.scene_bar import SceneBar
 from ..widgets.search_popup import SearchCombo
 from ..widgets.speaker_device import device_scan, speaker_combo
 from ..widgets.stylebar import StylePanel, refresh_pill
-from ..widgets.type_box import TypeLine
+from ..widgets.type_box import RawToggle, TypeLine
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.home")
@@ -297,6 +299,7 @@ def _icon_button(name: str, parent: QWidget) -> QToolButton:
 
 
 LANG_COMBO_MIN_W = 84
+STATUS_MIN_W = 150                 # 气泡卡片左下角的状态至少留这么宽
 CLEAR_SIZE = 24                   # 气泡卡片右上角的清空按钮
 TABLE_MIN_H = 200                 # 会话表格最少这么高；窗口再矮就整页滚动
 TEXT_GAP = 8                      # 通道卡里各行的间距
@@ -433,6 +436,8 @@ class HomePage(Page):
         self._detail_item: dict | None = None
         self.detail: _DetailPanel | None = None
         self._local_loading = False             # 本地翻译模型正在自动加载
+        self.news = NewsStrip(ctx, self)
+        self.body.addWidget(self.news)
         self._build_hero()
         self._build_caption()
         self.scene_bar = SceneBar(ctx, self)
@@ -481,9 +486,18 @@ class HomePage(Page):
         self._note_timer.setSingleShot(True)
         self._note_timer.timeout.connect(self.local_note.hide)
         self.type_line = TypeLine(self.ctx, hero)    # 不想开口时打字，走同一条翻译链路
-        self.type_line.setMinimumWidth(220)
+        self.type_line.setMinimumWidth(170)
+        self.ctx.edit_requested.connect(self._edit_line)
         layout.addSpacing(6)
         layout.addWidget(self.type_line, 1)
+        self.raw_btn = RawToggle(self.ctx, hero)
+        layout.addWidget(self.raw_btn)
+        self.phrase_btn = _icon_button("star", hero)
+        tip = tr("常用语：存几句常说的话，点一下就翻译发出去")
+        self.phrase_btn.setToolTip(tip)
+        self.phrase_btn.setAccessibleName(tip)
+        self.phrase_btn.clicked.connect(self._phrase_menu)
+        layout.addWidget(self.phrase_btn)
         self.toggle_btn = QPushButton(button_label(False), hero)
         self.toggle_btn.setProperty("kind", "primary")
         self.toggle_btn.setProperty("size", "hero")
@@ -493,9 +507,20 @@ class HomePage(Page):
         layout.addWidget(self.toggle_btn)
         self.body.addWidget(hero)
 
+    def _edit_line(self, text: str) -> None:
+        """把一句话放进打字框，等用户改了再发。"""
+        self.ctx.navigate.emit("home")
+        self.type_line.setText(text)
+        self.type_line.setFocus()
+
+    def _phrase_menu(self) -> None:
+        button = self.phrase_btn
+        menu = phrase_menu.build(self.ctx, button, self.type_line.text())
+        menu.popup(button.mapToGlobal(button.rect().bottomLeft()))
+
     # ---------- 聊天气泡 + 电平 ----------
     def _build_caption(self) -> None:
-        card = QFrame(self)
+        card = self.caption_card = QFrame(self)
         card.setProperty("role", "card")
         layout = QHBoxLayout(card)
         layout.setContentsMargins(22, 8, 22, 8)
@@ -541,7 +566,31 @@ class HomePage(Page):
         right.addStretch(1)
         right.addSpacing(CLEAR_SIZE)
         layout.addLayout(right)
+        # 识别中 / 翻译中：整张卡片的左下角，不占布局，字多字少都不挤气泡
+        self.bubble_status = QLabel("", card)
+        self.bubble_status.setProperty("role", "hint")
+        self.bubble_status.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.bubble.changed.connect(self._place_status)
+        self._place_status()
         self.body.addWidget(card)
+
+    def _place_status(self) -> None:
+        """写上状态，长度到气泡（或它左下角的小字）为止；窄窗口里至少留 STATUS_MIN_W。"""
+        label, state = self.bubble_status, self.bubble.state
+        if not state.status():
+            label.clear()
+            label.hide()
+            return
+        metrics = label.fontMetrics()
+        bare = metrics.horizontalAdvance(state.status(lambda _phrase: ""))
+        left = 22
+        room = max(STATUS_MIN_W, int(self.bubble.x() + self.bubble.free_left()) - left - 12)
+        label.setText(state.status(lambda phrase: metrics.elidedText(    # 最新的字在末尾
+            phrase, Qt.TextElideMode.ElideLeft, max(0, room - bare))))
+        label.adjustSize()
+        label.move(left, self.caption_card.height() - label.height() - 8)
+        label.show()
+        label.raise_()
 
     def _toggle_board(self) -> None:
         if self.ctx.board is not None:
@@ -676,6 +725,8 @@ class HomePage(Page):
     def _on_setting(self, key: str) -> None:
         if key == "board_enabled":
             self._show_board_button()
+        if key in ("target_lang", "second_target_lang"):    # 跟着对方换的，不等存盘就显示出来
+            self._refresh_channels()
         if key == "speaker_device_name":                    # 扬声器通道页换了设备
             self.speaker_card.title_row.relayout()
 
@@ -1001,8 +1052,13 @@ class HomePage(Page):
         if count == 1:
             menu.addSeparator()
             if _from_mic(item) and str(item.get("src") or "").strip():
+                said = str(item["src"])
                 menu.addAction(tr("再发一次这句")).triggered.connect(
-                    lambda _c=False: self._say_again(str(item["src"])))
+                    lambda _c=False: phrase_menu.say(self.ctx, said))
+                menu.addAction(tr("存为常用语")).triggered.connect(
+                    lambda _c=False: phrase_menu.keep(self.ctx, said))
+            add_line_actions(self.ctx, menu, _from_mic(item), str(item.get("src") or ""),
+                             str(item.get("dst") or ""))
             menu.addAction(tr("查看详情")).triggered.connect(
                 lambda _c=False: self._show_detail(item))
         menu.aboutToHide.connect(menu.deleteLater)       # 不用 exec()：VR 里会停住画面
@@ -1012,18 +1068,6 @@ class HomePage(Page):
     def _copy(self, text: str, count: int) -> None:
         if set_clipboard(text):
             self.ctx.flash(tr("已复制 {n} 行", n=count))
-
-    def _say_again(self, text: str) -> None:
-        """和打字说话走同一条路：按现在的设置重新翻译并发送。打字框里没打完的字不动。"""
-        engine = self.ctx.engine
-        if engine is None:
-            self.ctx.flash(tr("还没准备好，稍等一下"))
-            return
-        try:
-            engine.say_text(text)
-        except Exception as exc:                # noqa: BLE001 - 发不出去只提示，界面照常
-            log.warning("重发一句失败：%s", exc)
-            self.ctx.flash(tr("发送失败：{err}", err=str(exc)[:60]))
 
     def _copy_selected(self) -> None:
         """复制选中的行：一行一句「原文<Tab>译文」，粘进聊天框就能用。"""
@@ -1115,6 +1159,7 @@ class HomePage(Page):
         self.mic_card.set_tokens(tokens)
         self.speaker_card.set_tokens(tokens)
         self.clear_button.setIcon(icons.icon("eraser", tokens.dim, 15))
+        self.phrase_btn.setIcon(icons.icon("star", tokens.dim, 16))
         self._show_board_button()
         if self.detail is not None:
             self.detail.close_button.setIcon(icons.icon("close", tokens.dim, 14))

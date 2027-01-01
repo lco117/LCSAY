@@ -1,7 +1,7 @@
-"""在线语音：Edge TTS 与 Fish Audio。**译文会发给对方服务器。**
+"""在线语音：Edge TTS、Fish Audio 与 DeepSeek。**译文会发给对方服务器。**
 
-两个函数都是生成器，边收边产出 (单声道 float32, 采样率)：能先放的先放。
-Edge 用的是浏览器「大声朗读」的非官方接口，随时可能失效；Fish 是官方 API，要自备 Key。
+几个函数都是生成器，边收边产出 (单声道 float32, 采样率)：能先放的先放。
+Edge 用的是浏览器「大声朗读」的非官方接口，随时可能失效；Fish 和 DeepSeek 是官方 API，要自备 Key。
 """
 
 from __future__ import annotations
@@ -10,11 +10,13 @@ import logging
 import os
 import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 import numpy as np
 
+from .i18n import tr
+from .providers import error_detail, explain
 from .tts_voices import Voice, trim_edges
 
 log = logging.getLogger("tts.online")
@@ -38,6 +40,13 @@ FISH_REF_DEFAULT = "9a9cf47702da476aa4629e2506d4a857"
 #: 第一个是默认：translate01 里实际用过的免费模型
 FISH_MODELS = ("s2.1-pro-free", "s3-pro-free", "s3-pro")
 FISH_KEY_ENV = ("FISHAUDIO_API_KEY", "FISH_API_KEY")
+
+DEEPSEEK_URL = "https://api.deepseek.com/v1/tools/tts"
+#: 存进设置的值就是接口的 voice_id；第一个是默认
+DEEPSEEK_VOICES = (("stella", "海星（女声）"), ("tide", "暗潮（男声）"))
+#: 官方列出来的 10 种（2026-12 核对）。接口没有语种参数，按文字自己认
+DEEPSEEK_LANGS = frozenset({"zh", "yue", "en", "ja", "ko", "ms", "ar", "id", "th", "vi"})
+
 KEEPALIVE_S = 60                            # httpx 默认 5 秒就断，两句话之间留不住
 
 _REF = re.compile(r"[0-9a-fA-F]{32}")
@@ -56,10 +65,13 @@ def fish_ref(value: str) -> str:
 
 
 def fish_key(configured: str) -> str:
-    """设置里填的优先；没填就读环境变量（用户级变量改完不用重启电脑也读得到）。"""
-    if (configured or "").strip():
-        return configured.strip()
-    for name in FISH_KEY_ENV:
+    """设置里填的优先；没填就读环境变量。"""
+    return (configured or "").strip() or env_key(FISH_KEY_ENV)
+
+
+def env_key(names: tuple[str, ...]) -> str:
+    """环境变量里的密钥（用户级变量改完不用重启电脑也读得到）；没有是空串。"""
+    for name in names:
         value = os.environ.get(name, "").strip()
         if value:
             return value
@@ -67,7 +79,7 @@ def fish_key(configured: str) -> str:
         import winreg
 
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
-            for name in FISH_KEY_ENV:
+            for name in names:
                 try:
                     value = str(winreg.QueryValueEx(key, name)[0]).strip()
                 except OSError:
@@ -215,10 +227,56 @@ def _fish_once(client: Any, body: dict, headers: dict) -> Iterator[np.ndarray]:
             reply.read()
             reason = {401: "API Key 无效", 402: "账户余额不足"}.get(reply.status_code, "")
             raise RuntimeError(f"Fish Audio {reply.status_code} {reason}".strip())
-        rest = b""
-        for chunk in reply.iter_bytes():
-            data = rest + chunk
-            even = len(data) - len(data) % 2
-            data, rest = data[:even], data[even:]
-            if data:
-                yield np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768.0
+        yield from _samples(reply.iter_bytes())
+
+
+def _samples(chunks: Iterable[bytes]) -> Iterator[np.ndarray]:
+    """16 位 PCM 的字节流 → float32；一个采样可能被切在两块里。"""
+    rest = b""
+    for chunk in chunks:
+        data = rest + chunk
+        even = len(data) - len(data) % 2
+        data, rest = data[:even], data[even:]
+        if data:
+            yield np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768.0
+
+
+def deepseek_speaks(target: str) -> bool:
+    return (target or "").lower().split("-")[0] in DEEPSEEK_LANGS
+
+
+def stream_deepseek(text: str, key: str, voice: str, target: str = "", proxy: str = "",
+                    client: Any = None) -> Iterator[tuple[np.ndarray, int]]:
+    """接口不能调语速。音频放到一半断了要当失败，由调用方处理。"""
+    import httpx
+
+    if target and not deepseek_speaks(target):
+        raise RuntimeError(tr("DeepSeek 不会说这种语言"))
+    key = (key or "").strip()
+    if not key:
+        raise RuntimeError(tr("没填 DeepSeek 的 API Key"))
+    names = [value for value, _label in DEEPSEEK_VOICES]
+    body = {"text": text, "voice_id": voice if voice in names else names[0], "format": "pcm"}
+    sent = False
+    for attempt in (1, 2):
+        try:
+            with (client or _client(proxy)).stream(
+                    "POST", DEEPSEEK_URL, json=body,
+                    headers={"Authorization": f"Bearer {key}"}) as reply:
+                if reply.status_code != 200:
+                    reply.read()
+                    detail = error_detail(reply.text)
+                    if "content exists risk" in detail.lower():
+                        raise RuntimeError(tr("这句没通过 DeepSeek 的内容审核"))
+                    raise RuntimeError("DeepSeek " + explain(reply.status_code, detail, key))
+                for pcm in _samples(reply.iter_bytes()):
+                    sent = True
+                    yield pcm, RATE
+            if not sent:
+                raise RuntimeError(tr("DeepSeek 返回了空音频"))
+            return
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            raise RuntimeError(tr("连不上 DeepSeek")) from exc
+        except (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError):
+            if attempt == 2 or sent:            # 留着的连接被对端掐了才值得重来
+                raise

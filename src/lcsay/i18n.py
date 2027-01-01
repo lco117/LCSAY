@@ -15,6 +15,10 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import re
+import sys
+from collections.abc import Mapping
 from importlib import resources
 
 log = logging.getLogger("i18n")
@@ -68,11 +72,25 @@ CATALOG = _Catalog()
 _PRIMARY_LANG = {0x04: "zh", 0x09: "en", 0x11: "ja", 0x07: "de", 0x12: "ko", 0x0A: "es", 0x19: "ru"}
 
 
+def _language_from_env(env: Mapping[str, str]) -> str:
+    """Linux 的显示语言，按 gettext 的先后顺序看这几个环境变量。"""
+    locale = next((env[k] for k in ("LC_ALL", "LC_MESSAGES", "LANG") if env.get(k)), "")
+    if locale.split(".")[0] in ("", "C", "POSIX"):
+        return DEFAULT
+    for item in [*env.get("LANGUAGE", "").split(":"), locale]:
+        code = re.split(r"[_.@]", item)[0].lower()
+        if code in _PRIMARY_LANG.values():
+            return code
+    return DEFAULT
+
+
 def system_language() -> str:
-    """Windows 的显示语言对应哪种界面语言；不在清单里、或拿不到就是英文。
+    """系统的显示语言对应哪种界面语言；不在清单里、或拿不到就是英文。
 
     只看显示语言，不看时区和区域格式：同一个时区里语言差得远。
     """
+    if sys.platform == "linux":
+        return _language_from_env(os.environ)
     try:
         import ctypes
 

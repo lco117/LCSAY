@@ -51,6 +51,8 @@ HOTKEY_ROWS = (
     ("type_hotkey", "打字说话热键"),
     ("sound_stop_hotkey", "停止所有音效热键"),
     ("scene_hotkey", "切换场景热键"),
+    ("recall_hotkey", "再看刚才的字幕热键"),
+    ("dictation_hotkey", "边说边粘贴开关热键"),
 )
 
 
@@ -65,6 +67,8 @@ HOTKEY_DEFAULTS = {
     "type_hotkey": "shift+alt+c",
     "sound_stop_hotkey": "shift+alt+z",
     "scene_hotkey": "shift+alt+s",
+    "recall_hotkey": "shift+alt+b",
+    "dictation_hotkey": "shift+alt+n",
 }
 
 
@@ -242,6 +246,8 @@ MODE_LABELS = {"mute": "VRChat 静音联动（默认）", "ptt": "按键开关�
 
 BACKEND_LABELS = {"cpu": "Qwen3-ASR · CPU（不占显存）",
                   "vulkan": "Qwen3-ASR · 显卡 vulkan",
+                  "cohere-cpu": "Cohere 2 Nano · CPU（不占显存，不支持热词）",
+                  "cohere-vulkan": "Cohere 2 Nano · 显卡 vulkan（不支持热词）",
                   "sensevoice": "SenseVoice · CPU（不占显卡）",
                   "edge": "Edge 在线识别（几乎不占本机，随时可能失效）",
                   "api": "云端识别 · OpenAI 兼容接口（说完一句才出字）",
@@ -249,7 +255,8 @@ BACKEND_LABELS = {"cpu": "Qwen3-ASR · CPU（不占显存）",
                   "alifun": "云端识别 · 阿里 Fun-ASR（边说边出字）"}
 
 
-#: Qwen3-ASR 的两个大小（设置里的 `asr_model`）
+#: Qwen3-ASR 能选的大小（设置里的 `asr_model`）。Cohere 也存在 `asr_model` 里，
+#: 但界面上它是单独的识别后端（上面的 cohere-cpu / cohere-vulkan）
 ASR_MODEL_LABELS = {"0.6b": "0.6B（默认，下载 811 MB）",
                     "1.7b": "1.7B（更大更准，下载 1447 MB）"}
 

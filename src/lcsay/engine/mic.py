@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
 
@@ -19,7 +20,9 @@ from ..audio import (
 )
 from ..chunking import split_for_translation
 from ..i18n import tr
+from ..settings import Settings
 from ..silence_trim import TRIM, VOICED, SilenceTrimmer, trim_buffer
+from ..stream_asr import MIN_VOICED_MS
 from ._base import EngineBase
 from ._common import (
     MIC_STALL_S,
@@ -34,6 +37,19 @@ from ._common import (
     log,
     streaming_only,
 )
+
+#: 一句说完到出字最多差这么久（秒）：在线识别要等服务器回话
+RESULT_LATE_S = 5.0
+
+
+def autostop_after(s: Settings) -> float:
+    """语音输入安静多久就自动停止录音（秒）。"""
+    return float(s.dictation_autostop_s)
+
+
+def result_due(s: Settings) -> float:
+    """有的识别整句说完才出字：正说着的一句，最多这么久（秒）一定出字了。"""
+    return float(s.caption_window_s) + RESULT_LATE_S
 
 
 class MicMixin(EngineBase):
@@ -121,12 +137,17 @@ class MicMixin(EngineBase):
         return index
 
     def _watch_mic(self, stream) -> None:
-        """拔掉麦克风时回调只是悄悄停下，不盯着就会一直显示「录音中」。"""
+        """盯着这次录音：麦克风拔掉了、或者语音输入很久没出新字，就停下。
+
+        拔掉麦克风时回调只是悄悄停下，不盯着就会一直显示「录音中」。
+        """
         while True:
             time.sleep(min(0.5, MIC_STALL_S / 3))
             if self._stream is not stream or self.phase != PHASE_RECORDING:
                 return
             if time.time() - self._last_audio_at <= MIC_STALL_S:
+                if self._left_alone() and self._autostop(stream):
+                    return
                 continue
             with self._life_lock:
                 if self._stream is not stream:
@@ -139,8 +160,40 @@ class MicMixin(EngineBase):
                 self.emit("error", {"message": self.last_error})
             return
 
+    @property
+    def unattended(self) -> bool:
+        """正在录音，而且是按一下开始的（不是按住说话，也不是跟着游戏里的麦克风）。"""
+        return self._unattended and self.phase == PHASE_RECORDING
+
+    def _left_alone(self) -> bool:
+        """语音输入：按一下开始的录音，是不是已经安静得够久、该自己停了。"""
+        s = self.settings()
+        now = time.monotonic()
+        # 没走滚动识别时说完才出字，看不出有没有在说话
+        if not (self._unattended and s.dictation_paste and s.dictation_autostop
+                and self._caption.active):
+            self._heard.restart(now)            # 说到一半才打开开关的，从打开那一刻算起
+            return False
+        quiet = self._heard.quiet_for(now)
+        if quiet < autostop_after(s):
+            return False
+        # 定得比一句话还短时，正说着、字还没出来的不算安静
+        return quiet >= result_due(s) or not self._caption.speaking
+
+    def _autostop(self, stream) -> bool:
+        with self._life_lock:
+            # 等锁的工夫里可能已经停了，或者游戏里开了麦、改由那边管了
+            if self._stream is not stream or not self._unattended:
+                return False
+            seconds = round(self._heard.quiet_for(time.monotonic()))
+            log.info("语音输入 %d 秒没有新的字，自动停止录音", seconds)
+            self.end()
+        self.emit("dictation_stopped", {"seconds": seconds})
+        return True
+
     @_lifecycle
     def begin(self) -> dict:
+        self._unattended = False             # 按住说话、跟着游戏里的麦克风：停不停由它们说了算
         s = self.settings()
         self.plugins.load_enabled()          # 幂等：已加载的不会重复加载
         if self.phase == PHASE_RECORDING:
@@ -167,6 +220,7 @@ class MicMixin(EngineBase):
                 trim_s, speech_rms=float(getattr(s, "ptt_speech_rms", 0.008) or 0.008)
             )
         self._dictation.forget()
+        self._heard.restart(time.monotonic())
         # 当语音输入法用时要边说边贴：实时字幕关着也得走滚动识别
         if (s.live_caption or s.partial_translate or s.dictation_paste
                 or streaming_only(self.asr)):
@@ -176,6 +230,11 @@ class MicMixin(EngineBase):
             self._stream = MicStream(self._mic_device(s), self._on_audio, blocksize_16k=1024)
             self._stream.start()
         except Exception as exc:
+            stream, self._stream = self._stream, None
+            if stream is not None:
+                with contextlib.suppress(Exception):
+                    stream.stop()
+            self._caption.end(wait=False)           # 识别线程已经开了，别留着
             self.phase = PHASE_ERROR
             self.last_error = f"打开麦克风失败：{exc}"
             self.mic_error = (s.mic_device_name, self.last_error)
@@ -231,7 +290,9 @@ class MicMixin(EngineBase):
             return self.end()
         if self.phase in (PHASE_FINALIZING, PHASE_LOADING):
             return {"ok": False, "reason": "正在收尾，稍等一下"}
-        return self.begin()
+        result = self.begin()
+        self._unattended = True
+        return result
 
     def _finish(self, finals: list[str]) -> None:
         s = self.settings()
@@ -267,20 +328,32 @@ class MicMixin(EngineBase):
             self.emit("state", self.state())
 
     def _transcribe_parts(self) -> list[str]:
-        """整段兜底识别：字幕一句都没定稿时（说得很短 / 字幕关着）。"""
-        if not self._parts:
+        """整段兜底识别：字幕一句都没定稿时（说得很短 / 字幕关着）。
+
+        在线识别是边说边发的，发过的不再整段发一遍；只补说得太轻、音量没到开口线的，
+        而且要真的有人声：静音发出去既违背「没人说话时不发」，又可能认出瞎编的字。
+        """
+        parts, self._parts = self._parts, []
+        asr = self.asr
+        online = streaming_only(asr)
+        if not parts or asr is None or (online and self._caption.tried):
             return []
-        pcm = np.concatenate(self._parts)
-        self._parts = []
+        pcm = np.concatenate(parts)
         if pcm.size < 1600:
             return []
         try:
-            from ..vad import trim_silence
+            from ..vad import speech_span
 
-            pcm = trim_silence(self._ensure_vad(), pcm)
-        except Exception:  # noqa: BLE001
-            pass
-        result = self.asr.transcribe(pcm)
+            span = speech_span(self._ensure_vad(), pcm,
+                               min_speech_ms=MIN_VOICED_MS if online else 0.0)
+        except Exception as exc:  # noqa: BLE001
+            log.info("人声判定模型打不开：%s", exc)
+            span = None
+        if span is not None:
+            pcm = pcm[span[0]:span[1]]
+        elif online:
+            return []
+        result = asr.transcribe(pcm)
         text = self._recognized((result.text or "").strip())
         if not text:
             return []
@@ -288,7 +361,7 @@ class MicMixin(EngineBase):
                           "infer_ms": round(result.infer_seconds * 1000)})
         sentences = split_for_translation(text)
         self._pending_stt_ms = result.infer_seconds * 1000 / max(1, len(sentences))
-        self._pending_record = self._record("mic", text, pcm)
+        self._pending_record = self._record("mic", text, pcm, result.infer_seconds)
         return sentences
 
     @_lifecycle
@@ -300,7 +373,7 @@ class MicMixin(EngineBase):
             except Exception:  # noqa: BLE001
                 pass
         self._typing(False)
-        self._caption.end()
+        self._caption.end(wait=False)
         self._parts = []
         self._trim = None
         self._voiced_upto = 0

@@ -4,7 +4,7 @@
 
 可以直接改的示例：[examples/plugins/keyword-osc](../examples/plugins/keyword-osc)，说到关键词就打开模型的一个参数。
 
-下面标了 ★ 的是 1.6.1 起才有的。用到它们时，在 `plugin.json` 里把 `min_app` 写成第一个带这些接口的正式版本号。
+下面标了 ★ 的是 1.6.1 起才有的，标了 ☆ 的是 1.7.1 起才有的。用到它们时，在 `plugin.json` 里把 `min_app` 写成第一个带这些接口的正式版本号。
 
 ## plugin.json
 
@@ -55,7 +55,7 @@ def unregister():           # 可选，卸载时调
 | `room` | `room()`，`room`、`player_join`、`player_leave` 事件 |
 | `osc_receive` | `osc_on()`，`avatar` 事件 |
 | `osc_send` | `osc_send()` |
-| `say` / `bubble` / `speak` / `translate` | 同名的输出接口（`bubble` 是 `show_bubble()`） |
+| `say` / `bubble` / `subtitle` / `speak` / `translate` | 同名的输出接口（`bubble` 是 `show_bubble()`，`subtitle` 是 `show_subtitle()`） |
 | `control` | 开关通道、切场景 |
 | `hotkey` | `hotkey()` |
 | `text` / `media` / `network` | 听识别出的话、读歌和控制播放、联网。不写也能用，但请如实写上 |
@@ -95,7 +95,9 @@ api.osc_send("/avatar/parameters/Smile", True)
 - VRChat 只在值变化时发，所以刚载入时没有当前值。
 - 小数变得太快、插件来不及处理时，只给最新的；布尔和整数一条不少。
 - 发送每秒约 30 条，一口气最多 60 条，超了返回 `False`。返回 `True` 只表示发出去了，不代表 VRChat 收到了。
-- `/chatbox` 不能发，会抛 `ValueError`。
+- `/chatbox` 不能发，会抛 `ValueError`；只有 `/chatbox/typing`（“正在输入”的指示，布尔）可以。
+- 订阅 `/tracking/vrsystem/*`（`head`、`leftwrist`、`rightwrist` 的 `pose`，六个小数）时，软件会向 VRChat 广播这个地址，VRChat 才会把头和手腕的位姿发过来。
+- `/tracking/...`（OSC 追踪器、眼动）单独限速：每秒约 120 条，一口气最多 240 条。
 - 用 `/input/...` 模拟移动时，记得发 `0` 松开，`unregister()` 里也要发。
 
 ## 输出 ★
@@ -104,6 +106,7 @@ api.osc_send("/avatar/parameters/Smile", True)
 | --- | --- |
 | `say(text)` | 和打字说话一样：翻译、发气泡、朗读、进历史 |
 | `show_bubble(text)` | 原样写进气泡，不翻译。等用户 5 秒没用气泡才发；同一插件只排最新一条，30 秒轮不到就不发。VRChat 最多显示 144 字 |
+| `show_subtitle(text)` ☆ | 在扬声器通道的字幕（桌面、VR）或聊天窗口里显示一行，前面带插件名。只有用户自己看得见，不发给别人、不进历史。字幕关着时只在状态栏提示。每秒一条，一口气最多 5 条，太密返回 `False` |
 | `speak(text)` | 用同声传译设置的声音朗读，不翻译。同声传译关着时返回 `False` |
 | `translate(text, target, source="auto")` | 返回译文。会联网，用的是用户自己的翻译服务。失败抛 `RuntimeError`，语言代码不对抛 `ValueError` |
 
@@ -158,7 +161,10 @@ once = api.after(2, fn)
 ## 其他
 
 - `notify(text)`：在状态栏提示用户。
-- `now_playing()`、`media_control(action)`：读系统正在放的歌、控制播放。会阻塞。
+- `now_playing()`、`media_control(action)`：读系统正在放的歌、控制播放。会阻塞。1.7.3 起默认只认音乐软件，不认浏览器和视频软件。
+- `use_player(*names)`（1.7.3 起）：只认这几个播放器，写程序名里的一段字，如 `use_player("cloudmusic")`。看板里的歌名也跟着变；不带参数就恢复默认。
 - `download(url, dest, size=, sha256=)`：下载到插件自己的文件夹，只收 https，大小和散列必须对上。
 - `open_uri(uri)`：打开 http(s)、网易云、Spotify 链接。
-- `data_dir`、`log`：插件自己的文件夹、日志。
+- `store_dir` ☆：放插件自己的数据（记录、缓存），在 `<数据目录>/plugin-data/<id>/`。更新、删除插件都不会动它。
+- `data_dir`：插件文件夹本身。**更新插件时除了 `config.json`，里面的文件都会换掉**，别把用户的数据放这里。
+- `log`：日志。

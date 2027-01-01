@@ -11,6 +11,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QPoint
+from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -31,6 +32,7 @@ from lcsay.speakers import NEW_PERSON
 from lcsay.ui.context import AppContext
 from lcsay.ui.history import hub as hub_module
 from lcsay.ui.history.hub import Hub
+from lcsay.ui.history.page_card import PHOTO_SIDE, photo_jpeg, show_page_card
 
 
 class Bar:
@@ -383,6 +385,58 @@ def test_session_actions(env, monkeypatch):
     env.hub.ask_roster()
 
 
+def test_save_as_web_page(env, monkeypatch):
+    env.store.rename_person(env.pid, "小艾")
+    card = show_page_card(env.hub, env.sid)
+    assert card is not None and not card.shots.isChecked()       # 照片要自己勾才放
+    target = env.tmp / "page.html"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_a: (str(target), ""))
+    card.names.setChecked(False)
+    env.host.button("存到…").click()
+    text = target.read_text(encoding="utf-8")
+    assert "我说的话" in text and "对方的话" in text and "小艾" not in text
+    assert env.host.closed and env.posted[-1][1] == {
+        "what": "page", "state": "done", "path": str(target)}
+    env.hub.transfer_finished()
+    card.write(str(target), True, True)
+    assert "小艾" in target.read_text(encoding="utf-8")
+    env.hub.transfer_finished()
+    assert show_page_card(env.hub, env.store.new_session()) is None
+    assert "还没有内容" in env.flashed[-1]
+
+
+def test_buttons_still_work_when_nobody_keeps_the_card(qtbot, env, monkeypatch):
+    """菜单里点出来的卡片没有别人留着它：按钮点了要有反应。"""
+    import gc
+
+    from PySide6.QtWidgets import QPushButton, QWidget
+
+    from lcsay.ui.dialogs.host import OverlayHost
+
+    window = QWidget()
+    qtbot.addWidget(window)
+    env.ctx.host = OverlayHost(window)
+    asked: list[int] = []
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_a: asked.append(1) or ("", ""))
+    show_page_card(env.hub, env.sid)
+    gc.collect()
+    button = next(b for b in env.ctx.host.findChildren(QPushButton) if b.text() == "存到…")
+    button.click()
+    assert asked == [1]
+
+
+def test_photo_is_shrunk_to_jpeg(qapp, tmp_path):
+    path = tmp_path / "a.png"
+    image = QImage(PHOTO_SIDE * 2, PHOTO_SIDE, QImage.Format.Format_RGB32)
+    image.fill(0x336699)
+    image.save(str(path))
+    data = photo_jpeg(path)
+    small = QImage.fromData(data)
+    assert data[:2] == b"\xff\xd8" and (small.width(), small.height()) == (
+        PHOTO_SIDE, PHOTO_SIDE // 2)
+    assert photo_jpeg(tmp_path / "gone.png") is None
+
+
 def test_without_a_journal(env):
     env.ctx.engine = None
     hub = env.hub
@@ -405,3 +459,32 @@ def test_without_a_journal(env):
 
     env.ctx.engine = SimpleNamespace(journal=Broken())
     assert hub.store is None
+
+
+def test_squeeze_button_compresses_old_recordings(env, qtbot):
+    from lcsay import recordings
+    from lcsay.ui.history.setup_view import SetupView
+
+    view = SetupView(env.hub)
+    qtbot.addWidget(view)
+    view.refresh_squeeze()
+    assert view.squeeze_btn.isEnabled() and "Opus 24k" in view.squeeze_btn.text()
+    env.ctx.settings.history_audio_format = "wav"
+    view.refresh_squeeze()
+    assert view.squeeze_row.isHidden()                      # 压成 WAV 没有意义
+    env.ctx.settings.history_audio_format = "opus-24"
+    view.refresh_squeeze()
+    view.start_squeeze("opus-24")
+    assert not view.squeeze_bar.isHidden() and view.squeeze_btn.isHidden()
+    assert env.hub.squeeze("opus-24") is None                # 同时只压一次
+    view._pause_clicked()
+    assert env.ctx.squeezing.paused and view.pause_btn.text() == "继续"
+    again = SetupView(env.hub)                               # 换语言会重建页面：接着显示
+    qtbot.addWidget(again)
+    assert not again.squeeze_bar.isHidden() and again.pause_btn.text() == "继续"
+    view._pause_clicked()
+    qtbot.waitUntil(lambda: view.squeeze_bar.isHidden(), timeout=10000)
+    assert "2 句" in env.flashed[-1]
+    assert not view.squeeze_btn.isEnabled()
+    assert all(env.store.line(n)["audio"].endswith(recordings.FORMATS["opus-24"].suffix)
+               for n in (env.mine, env.theirs))

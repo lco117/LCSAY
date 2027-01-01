@@ -293,6 +293,7 @@ QPushButton[size="hero"] {{ font-size: 15px; border-radius: 12px; padding: 0 22p
 QLabel[role="dim"] {{ color: {t.dim}; font-size: 12px; }}
 QLabel[role="warning"] {{ color: {t.danger}; font-size: 12px; }}
 QLabel[role="hint"] {{ color: {t.dim}; font-size: 12px; }}
+QLabel[role="hit"] {{ color: {t.accent_text}; font-size: 12px; }}
 QFrame[role="dialog"] {{
     background: {t.surface}; border: 1px solid {t.border}; border-radius: 14px;
 }}
@@ -387,6 +388,26 @@ QFrame#SearchPopup QListWidget::item:selected {{ background: {t.accent_soft}; co
 QFrame#Finder {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 14px; }}
 QFrame#Finder QLabel {{ background: transparent; }}
 QLineEdit#FinderEdit {{ font-size: 15px; padding: 7px 12px; border-radius: 10px; }}
+QFrame#QuickBar {{
+    background: {t.surface}; border: 1px solid {t.border}; border-radius: 14px;
+}}
+QFrame#QuickBar QLabel {{ background: transparent; }}
+QLineEdit#QuickEdit, QLineEdit#QuickEdit:focus {{
+    background: transparent; border: 0; padding: 4px 0; font-size: 15px;
+}}
+QFrame#Suggest {{
+    background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px;
+}}
+QFrame#Suggest QLabel {{ background: transparent; font-size: 11px; }}
+QListWidget#SuggestList {{ background: transparent; border: 0; outline: 0; }}
+QListWidget#SuggestList::item {{ padding: 5px 7px; border-radius: 6px; color: {t.text}; }}
+QListWidget#SuggestList::item:hover {{ background: {t.hover}; }}
+QListWidget#SuggestList::item:selected {{ background: {t.accent_soft}; color: {t.text}; }}
+QToolButton#RawToggle {{
+    background: transparent; border: 0; border-radius: 8px; padding: 0 7px;
+}}
+QToolButton#RawToggle:hover {{ background: {t.hover}; }}
+QToolButton#RawToggle:checked {{ background: {t.accent_soft}; color: {t.accent}; }}
 QListWidget#FinderList {{ background: transparent; border: 0; outline: 0; }}
 QSpinBox::up-button, QSpinBox::down-button,
 QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ width: 0; border: 0; }}

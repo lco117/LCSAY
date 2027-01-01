@@ -22,8 +22,9 @@ from ..pet.controller import chatbox_text
 from ..pet.window import PetBubble
 
 #: 画布宽度和气泡那块的高度（像素）
-CANVAS_W = 320
-BUBBLE_H = 230
+CANVAS_W = PetBubble.MAX_WIDTH + 8
+#: 放得下 9 行（VRChat 气泡的上限）再多一行
+BUBBLE_H = 260
 #: 桌宠在画布里的大小固定（VR 里多大由 vr_pet_size 定，和电脑屏幕无关）
 PET_W = 128
 PET_H = round(PET_W * art.CANVAS.height() / art.CANVAS.width())

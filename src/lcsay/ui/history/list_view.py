@@ -31,6 +31,7 @@ from ...history_store import DAY_S
 from ...i18n import tr
 from ...settings import LANG_LABELS
 from .. import icons
+from ..dialogs.ask_card import show_summary
 from ..speaker_names import ME_COLOR, UNKNOWN_COLOR
 from ..theme import current_tokens
 from ..widgets.controls import Combo
@@ -51,10 +52,12 @@ from .common import (
     icon_button,
     session_title,
     size_label,
+    snippet,
     star_button,
     text_label,
 )
 from .hub import Hub
+from .page_card import show_page_card
 from .player import PlayButton
 
 log = logging.getLogger("ui.history")
@@ -176,7 +179,8 @@ def group_by_room(sessions: list[dict]) -> list[dict]:
 
 
 class SessionList(QWidget):
-    opened = Signal(str)
+    #: 点开一场：（会话号, 正在搜的字；这场的话里没有就是空串）
+    opened = Signal(str, str)
     voices_requested = Signal()
     settings_requested = Signal()
     import_requested = Signal()
@@ -188,6 +192,7 @@ class SessionList(QWidget):
         self.hub = hub
         self.limit = PAGE_SIZE
         self.cards: dict[str, ClickFrame] = {}
+        self.hits: set[str] = set()             # 搜字时，说过这几个字的那几场
         self._drawn: tuple | None = None            # 上次画列表时的 `_state`
         self._loading = self._again = False         # 后台正在查；查的时候又有人要刷新
         #: 会话 → (画它时的 `_look`, 卡片)
@@ -196,6 +201,7 @@ class SessionList(QWidget):
         self._loaded.connect(self._on_loaded)
         self.picking = False                        # 多选模式：点一下是勾选，不是打开
         self.picked: set[str] = set()
+        self._photos: dict[str, int] = {}       # 这一次画列表时，各场拍了几张照片
         self.columns = 0
         self._days: list[tuple[QGridLayout, list[ClickFrame]]] = []
         self.rows: list[list[QWidget]] = []         # 列表样式的各行单元格（含表头）
@@ -527,7 +533,7 @@ class SessionList(QWidget):
         return {"person": self.person.currentData() or None,
                 "since": since_ts(int(self.since.currentData() or 0)),
                 "search": self.search.text(), "favorite": self.favorite.isChecked(),
-                "detail": False}
+                "detail": False, "hits": True}
 
     def _state(self) -> tuple:
         """决定列表长什么样的全部东西。"""
@@ -543,6 +549,7 @@ class SessionList(QWidget):
     def render_list(self, data: tuple | None = None, state: tuple | None = None) -> None:
         """`data`：后台查好的 (会话, 录音总量)，`state` 是查之前的样子；不给就当场查。"""
         self._drawn = None
+        self._photos = {}
         old, self._kept = self._kept, {}
         for grid, cards in self._days:          # 卡片先拿出来：没变的原样放回去，不重做
             for card in cards:
@@ -559,6 +566,7 @@ class SessionList(QWidget):
                 store.add_details(sessions[:self.limit])    # 只给摆出来的这几场算人物和时间轴
             used = 0 if store is None else store.audio_bytes()
         shown = sessions[:self.limit]
+        self.hits = {item["id"] for item in shown if item.get("hits")}
         s = self.hub.ctx.settings
         self.filter_result.setText(tr("当前结果：<b>{n}</b> 个会话", n=len(sessions)))
         self.usage.setText(tr("{n} 场 · 录音 {used} / {cap}", n=len(sessions),
@@ -603,7 +611,7 @@ class SessionList(QWidget):
         """卡片长什么样只取决于这些；汇总有缓存，没动过的会话拿到的是同一份对象。"""
         plain = {k: v for k, v in item.items() if k not in ("voices", "sample", "_group")}
         return (plain, id(item["voices"]), item["sample"], self._tags(item),
-                self.hub.ctx.tokens)
+                self._shots(item), self.hub.ctx.tokens)
 
     def _grids(self, sessions: list[dict],
                old: dict[str, tuple[tuple, ClickFrame]]) -> None:
@@ -702,6 +710,17 @@ class SessionList(QWidget):
                 tags.append(tr("录音 {n} 天后清理", n=max(0, left)))
         return tags
 
+    def _hit(self, item: dict) -> str:
+        """正在搜字：这一场里最近一处对得上的话。"""
+        return snippet(item["hit"], self.search.text().strip()) if item.get("hits") else ""
+
+    def _shots(self, item: dict) -> list[str]:
+        """这一场拍了几张 VRChat 照片；没拍就是空的。"""
+        photos = self._photos.get(item["id"])
+        if photos is None:                      # 要去看照片文件夹：一场只看一次
+            photos = self._photos[item["id"]] = len(self.hub.photos_of(item))
+        return [tr("照片 {n}", n=photos)] if photos else []
+
     def _speakers(self, item: dict) -> list[Speaker]:
         """本场说过话的人，句数多的在前；颜色和头像同聊天页一致。"""
         counts: dict[tuple[str, int], float] = {}
@@ -784,7 +803,7 @@ class SessionList(QWidget):
 
     def _clicked(self, sid: str) -> None:
         if not self.picking:
-            self.opened.emit(sid)
+            self.opened.emit(sid, self.search.text().strip() if sid in self.hits else "")
             return
         self.picked.symmetric_difference_update({sid})
         frame = self.cards.get(sid)
@@ -864,9 +883,17 @@ class SessionList(QWidget):
 
         meta = text_label(" · ".join([clock(item["started"], False),
                                       duration_label(item["ended"] - item["started"]),
-                                      tr("{n} 句", n=item["lines"])]), "dim", card, wrap=True)
+                                      tr("{n} 句", n=item["lines"]), *self._shots(item)]),
+                          "dim", card, wrap=True)
         meta.setToolTip(self._details(item))
         column.addWidget(meta)
+
+        said = self._hit(item)
+        if said:
+            hit = ElidedLabel(f"{tr('{n} 句', n=item['hits'])} · {said}", "hit", card)
+            hit.setObjectName("SearchHit")
+            hit.setToolTip(escape("\n".join(t for t in item["hit"] if t)))
+            column.addWidget(hit)
 
         speakers = self._speakers(item)
         order = {x.key: x for x in speakers}
@@ -1005,7 +1032,15 @@ class SessionList(QWidget):
         label.setObjectName("SessionTitle")
         label.setToolTip(escape(title))
         inside.addWidget(label, 1)
-        self._chips(item, inside, heading)
+        said = self._hit(item)
+        if said:                                # 搜字时这一行只放搜到的话，别的先让开
+            hit = ElidedLabel(f"{tr('{n} 句', n=item['hits'])} · {said}", "hit", heading)
+            hit.setObjectName("SearchHit")
+            inside.addWidget(hit, 2)
+        else:
+            self._chips(item, inside, heading)
+            for shots in self._shots(item):
+                inside.addWidget(dim(shots))
 
         share = ShareBar([(x.lines, x.color) for x in speakers], frame,
                          tips=self._share_tips(speakers))
@@ -1045,10 +1080,13 @@ class SessionList(QWidget):
         label = tr("取消收藏") if item["pinned"] else tr("收藏（录音不会被自动清理）")
         menu.addAction(label).triggered.connect(
             lambda: self.hub.set_favorite(sid, not item["pinned"]))
+        menu.addAction(tr("总结这场会话…")).triggered.connect(
+            lambda: show_summary(self.hub, sid))
         menu.addAction(tr("复制全文")).triggered.connect(
             lambda: self.hub.copy_transcript(sid))
         menu.addAction(tr("存成文本或字幕…")).triggered.connect(
             lambda: self.hub.save_transcript(sid, self))
+        menu.addAction(tr("存成网页…")).triggered.connect(lambda: show_page_card(self.hub, sid))
         menu.addAction(tr("导出这场会话…")).triggered.connect(
             lambda: self.export_requested.emit([sid]))
         menu.addAction(tr("删除这场会话")).triggered.connect(

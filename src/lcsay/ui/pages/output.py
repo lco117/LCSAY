@@ -1,4 +1,4 @@
-"""发送与悬浮条页：VRChat 气泡（OSC 与翻页）、剪贴板与自动粘贴、声音输出、底部悬浮条。
+"""发送与悬浮条页：VRChat 气泡（OSC 与翻页）、语音输入法、剪贴板与自动粘贴、声音输出、底部悬浮条。
 """
 
 from __future__ import annotations
@@ -27,16 +27,29 @@ from ...ui_common import (
     PASTE_WHEN_LABELS,
 )
 from ..context import AppContext
+from ..controllers import ensure_controllers
 from ..forms import Card, FormBuilder, hbox
 from ..history.player import VolumeButton, fill_output_combo, output_combo
 from ..widgets.bubble_preview import BubblePreview
 from ..widgets.cable_button import ensure_cable
 from ..widgets.controls import Combo, HelpDot, ToggleSwitch
+from ..widgets.hotkey_edit import HotkeyField
 from ..widgets.local_api_card import LocalApiCard
 from ..widgets.segment_row import SegmentRow
 from ..widgets.speaker_device import app_label
+from ..widgets.stop_picker import StopPicker
 from ..widgets.var_colors import VariableHighlighter
 from . import Page, PageSpec
+
+#: 「语音输入法」卡片里两个开关的「?」
+PASTE_TIP = (
+    "识别定下来几个字，就先贴几个字到你正在打字的窗口，不等一句说完。贴的是原文，也不等翻译；翻译和气泡照常。",
+    "打开后，底部悬浮条会一直留着，多出麦克风按钮和齿轮，可以拖到别处；点 × 就停止粘贴。托盘图标的菜单里也能开关。",  # noqa: E501
+    "它会替你按 Ctrl+V：焦点在游戏里时，按键会发给游戏。剪贴板里原来的内容会被换掉。焦点在 LCSAY 自己的窗口上时只复制、不粘贴。识别有时会回头改前面的字，已经贴出去的不会跟着改。用「按住说话」、热键又带 Ctrl / Alt / Shift 时，松手后才会贴。用 Edge 在线识别时，它没说完的字不带标点，所以等一句说完才贴。打开后，「剪贴板」里的「自动粘贴」会停用，免得贴两遍。",  # noqa: E501
+    "点悬浮条时，光标还留在你正在打字的窗口里。这时它会挡住自己那一小块地方的鼠标，也不显示「最近说的几句」，不会自动收起。关掉「显示底部悬浮条」的话，它也不出来。",
+)
+SAME_WINDOW_TIP = "关着时，字贴进你当时正在用的窗口。打开后，一句话开头贴在哪个窗口，剩下的也只贴在哪：切走了先留着，悬浮条上会提示，1 分钟内切回来就接着贴；切走后直接说新的一句，新的贴进新窗口，上一句剩下的不要了。"  # noqa: E501
+AUTOSTOP_TIP = "只管按一下开始的录音。「按住说话」松手就停；跟着游戏里开关麦时，由游戏里的麦克风决定。"  # noqa: E501
 
 #: VRChat 气泡里放什么：(键, 按钮文字)
 FORMATS = (
@@ -87,7 +100,8 @@ class OutputPage(Page):
         # ---- VRChat 气泡（含分页） ----
         card = Card("VRChat 气泡", parent=self)
         form = self._form(card)
-        form.check("osc_enabled", "发送到 VRChat chatbox（OSC）")
+        form.check("osc_enabled", "发送到 VRChat chatbox（OSC）",
+                   on_change=lambda _on: ctx.settings_changed.emit("osc_enabled"))
         form.check("osc_translation", "翻译气泡发进 VRChat")
         form.check("osc_board", "气泡看板发进 VRChat")
         host = form.entry("osc_host", None, width=160)
@@ -106,17 +120,17 @@ class OutputPage(Page):
         form = self._form(card)
         self.format_row = SegmentRow([(key, tr(label)) for key, label in FORMATS], card)
         self.format_row.picked.connect(self._on_format)
-        form.add_row("发什么", self.format_row)
+        form.add_row("发什么", self.format_row, stretch=False)
         self.separator_row = SegmentRow(
             [(key, tr(label)) for key, label, _sep in SEPARATORS] + [("custom", tr("自定义"))],
             card)
         self.separator_row.picked.connect(self._on_separator)
-        form.add_row("中间怎么隔", self.separator_row)
+        form.add_row("中间怎么隔", self.separator_row, stretch=False)
         self.reading_row = SegmentRow(
             [(key, tr(label)) for key, label, _sep in SEPARATORS] + [("custom", tr("自定义"))],
             card)
         self.reading_row.picked.connect(self._on_reading_separator)
-        form.add_row("读音怎么隔", self.reading_row)
+        form.add_row("读音怎么隔", self.reading_row, stretch=False)
         self.template_edit = TemplateEdit(card)
         self.template_edit.setFixedHeight(160)
         self.template_edit.setTabChangesFocus(True)
@@ -161,6 +175,30 @@ class OutputPage(Page):
                      hbox(short, QLabel("→"), full, -1))
         self.body.addWidget(card)
 
+        # ---- 语音输入法 ----
+        card = Card("语音输入法", parent=self)
+        form = self._form(card)
+        self.dictation_form = form
+
+        def tell(key: str):
+            return lambda _v: ctx.settings_changed.emit(key)    # 悬浮条齿轮里的同一项跟着变
+
+        self.anchors["dictation"] = form.check(
+            "dictation_paste", "边说边粘贴到当前窗口（当语音输入法用）",
+            on_change=tell("dictation_paste"), tip=PASTE_TIP)
+        ensure_controllers(ctx)
+        self.dictation_key = HotkeyField(ctx, "dictation_hotkey", card)
+        form.add_row("开关它的热键", self.dictation_key)
+        form.check("dictation_same_window", "说到一半切了窗口，等切回来再接着贴",
+                   on_change=tell("dictation_same_window"), tip=SAME_WINDOW_TIP)
+        form.check("dictation_autostop", "很久没说话就自动停止录音",
+                   on_change=tell("dictation_autostop"), tip=AUTOSTOP_TIP)
+        start = form.grid.count()
+        self.stop_picker = StopPicker(ctx, card)
+        form.add_row("安静多久就停", self.stop_picker, stretch=False)
+        self.autostop_rows = form.widgets_since(start)
+        self.body.addWidget(card)
+
         # ---- 剪贴板 ----
         card = Card("剪贴板", parent=self)
         form = self._form(card)
@@ -169,10 +207,6 @@ class OutputPage(Page):
                    [(key, CLIP_MODE_LABELS[key]) for key in ("translation", "source", "both")],
                    width=220)
         self.paste_form = form
-        form.check("dictation_paste", "边说边粘贴到当前窗口（当语音输入法用）",
-                   on_change=lambda _on: self._show_dependent())
-        form.hint("识别定下来几个字，就先贴几个字到你正在打字的窗口，不等一句说完。贴的是原文，也不等翻译；翻译和气泡照常。",
-                  more="它会替你按 Ctrl+V：焦点在游戏里时，按键会发给游戏。剪贴板里原来的内容会被换掉。焦点在 LCSAY 自己的窗口上时只复制、不粘贴。识别有时会回头改前面的字，已经贴出去的不会跟着改。用「按住说话」、热键又带 Ctrl / Alt / Shift 时，松手后才会贴。用 Edge 在线识别时，它没说完的字不带标点，所以等一句说完才贴。打开后，下面的「自动粘贴」会停用，免得贴两遍。")  # noqa: E501
         form.check("clipboard_auto_paste", "自动粘贴到当前前台窗口（Ctrl+V）")
         form.combo("clipboard_paste_when", "粘贴时机",
                    [(key, PASTE_WHEN_LABELS[key]) for key in ("session", "each")], width=220)
@@ -193,7 +227,8 @@ class OutputPage(Page):
         card = Card("底部悬浮条", parent=self)
         self.overlay_card = card
         form = self._form(card)
-        self.overlay_switch = form.check("overlay_enabled", "显示底部悬浮条（鼠标穿透）")
+        self.overlay_switch = form.check("overlay_enabled", "显示底部悬浮条（鼠标穿透）",
+                                         on_change=tell("overlay_enabled"))
         self.anchors["overlay"] = self.overlay_switch
         form.combo("overlay_size", "悬浮条尺寸",
                    [(key, OVERLAY_SIZE_LABELS[key]) for key in ("small", "medium", "large")],
@@ -225,6 +260,7 @@ class OutputPage(Page):
         self.body.addWidget(self.api_card)
         self.body.addStretch(1)
         ctx.scene_applied.connect(self._show_dependent)
+        ctx.settings_changed.connect(self._on_setting)
         self._show_dependent()
 
     def _form(self, card: Card) -> FormBuilder:
@@ -232,11 +268,20 @@ class OutputPage(Page):
         self.forms.append(form)
         return form
 
+    def _on_setting(self, key: str) -> None:
+        if key.startswith("dictation_"):
+            self._show_dependent()
+
     def _show_dependent(self, *_args: object) -> None:
         """跟着开关走的那几行：开了才显示；边说边粘时，整段粘贴停用。"""
         s = self.ctx.settings
         for widget in self.autohide_rows:
             widget.setVisible(bool(s.overlay_autohide))
+        for key in ("dictation_autostop", "dictation_same_window"):
+            self.dictation_form.widgets[key].setEnabled(s.dictation_paste)
+        for widget in self.autostop_rows:
+            widget.setVisible(s.dictation_paste and s.dictation_autostop)
+        self.stop_picker.reload()
         for key in ("clipboard_auto_paste", "clipboard_paste_when"):
             self.paste_form.widgets[key].setEnabled(not s.dictation_paste)
 
@@ -525,7 +570,7 @@ class OutputPage(Page):
         row = hbox(refresh, mixer, -1)
         buttons.setLayout(row)
         form.add_full(buttons)
-        if not audio_process.supported():
+        if not audio_process.can_relay():
             card.setEnabled(False)
         self.body.addWidget(card)
         self._fill_relay()

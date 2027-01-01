@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import (
@@ -29,6 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import APP_TITLE, __version__
+from ..highlights import FINDER
 from ..i18n import tr
 from ..paths import asset_path
 from .appicon import app_icon
@@ -38,6 +40,7 @@ from .dialogs.host import OverlayHost
 from .forms import settle_layout
 from .mic_watch import mic_text
 from .pages import NARROW_PAGES, PAGES, Page, build_page, page_index
+from .quick_actions import quick_actions
 from .theme import Tokens
 from .widgets.bubble import tips
 from .widgets.finder import Entry, Finder, alive, scan
@@ -51,7 +54,8 @@ log = logging.getLogger("ui.main")
 
 #: 启动后预排版页面，两页之间歇这么久，不堵住界面
 WARM_STEP_MS = 60
-MIN_SIZE = (1000, 700)
+#: Linux 上的字体比 Segoe UI 宽，德语、俄语的页面要多一点地方
+MIN_SIZE = (1080 if sys.platform == "linux" else 1000, 700)
 DEFAULT_SIZE = (1200, 820)
 STATUS_BAR_HEIGHT = 28
 #: (探测项, 圆点旁的短标签, 点了跳到哪一页)
@@ -204,6 +208,7 @@ class MainWindow(FramelessWindow):
         self.toast = Toast(body, content)
         self.finder = Finder(body)
         self.finder.picked.connect(self._go_to_entry)
+        self.finder.last = self._in_history
         self.title_bar.search_clicked.connect(self.toggle_finder)
         for keys, run in (("Ctrl+K", self.toggle_finder), ("Ctrl+F", self.find_here),
                           ("Ctrl+Tab", lambda: self.step_page(1)),
@@ -227,6 +232,7 @@ class MainWindow(FramelessWindow):
         ctx.status.connect(self.set_status)
         ctx.offered.connect(self.toast.show_text)
         ctx.navigate.connect(self.show_page_key)
+        ctx.show_setting.connect(self.show_setting)
         ctx.bridge.state.connect(self._on_state)
         self._place_initially()
 
@@ -366,14 +372,29 @@ class MainWindow(FramelessWindow):
         return self.host.active or self.guided
 
     def _entries(self) -> list[Entry]:
-        """搜索目录：全部页面，加上建好的设置页里的每一项。"""
-        found: list[Entry] = []
+        """搜索目录：全部页面和操作，加上建好的设置页里的每一项。"""
+        found = quick_actions(self.ctx)
         for index, spec in enumerate(PAGES):
             label = tr(spec.label)
             found.append(Entry(label, spec.key, spec.icon, label))
             if spec.key in NARROW_PAGES and self.pages.built(spec.key):
                 found += scan(self.pages[index], spec.key, spec.icon, label)
         return found
+
+    def _in_history(self, text: str) -> Entry | None:
+        """搜索结果的最后一条：拿这几个字去会话历史里搜。"""
+        if getattr(self.ctx.engine, "journal", None) is None:
+            return None
+        return Entry(tr("在会话历史里搜「{query}」", query=text), "history", "history",
+                     tr("会话历史"), run=lambda: self.search_history(text))
+
+    def search_history(self, text: str) -> None:
+        from .pages.history import HistoryPage
+
+        self.show_page_key("history")
+        page = self.current_page
+        if isinstance(page, HistoryPage):
+            page.search_for(text)
 
     def _fill_finder(self) -> None:
         """刚启动就搜：没建的设置页一页页补上，每补一页目录就更全。"""
@@ -387,12 +408,30 @@ class MainWindow(FramelessWindow):
                 return
 
     def _go_to_entry(self, entry: Entry) -> None:
+        if entry.run is not None:
+            entry.run()
+            return
         self.show_page_key(entry.page)
         target = entry.target
         if target is None or not alive(target) or self.current_page.reveal(target):
             return
         self.ctx.flash(tr("「{name}」现在没有显示：要先打开这一页里和它相关的开关或选项",
                           name=entry.title))
+
+    def show_setting(self, page: str, name: str = "") -> None:
+        """跳到某一页的某一项设置，圈出来。`name` 是它在界面上的字；找不到就只翻到那一页。"""
+        if page == FINDER:
+            self.toggle_finder()
+            return
+        self.show_page_key(page)
+        index = page_index(page)
+        if not name or index < 0:
+            return
+        spec = PAGES[index]
+        for entry in scan(self.pages[index], spec.key, spec.icon, tr(spec.label)):
+            if entry.title == name:
+                self._go_to_entry(entry)
+                return
 
     def find_here(self) -> None:
         """Ctrl+F：这一页自己有搜索框就用它，否则搜设置。"""

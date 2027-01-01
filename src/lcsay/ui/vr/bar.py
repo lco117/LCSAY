@@ -10,7 +10,7 @@ from PySide6.QtGui import QImage, QPainter
 
 from ...ui_common import _OVERLAY_HOLD_S, OVERLAY_NOTE_S, phase_status
 from ..context import AppContext
-from ..overlay_bar import SIZES, paint_capsule
+from ..overlay_bar import SIZES, AutoHide, paint_capsule
 from ..theme import Tokens, tokens_for
 from ..widgets.indicators import SILENT, bands_moved, smooth_bands
 
@@ -34,6 +34,7 @@ class VrBar(QObject):
         self._level = 0.0
         self._bands = SILENT
         self._idle_since: float | None = None
+        self.autohide = AutoHide(ctx, clock)
         ctx.bridge.state.connect(self.on_state)
         ctx.bridge.engine_event.connect(self._on_event)
         ctx.theme_changed.connect(self._invalidate)
@@ -60,17 +61,24 @@ class VrBar(QObject):
             self.dirty = True
 
     def _on_event(self, name: str, payload: object) -> None:
-        if name not in ("caption", "overlay_note") or not self.ctx.settings.vr_bar_enabled:
+        if (name not in ("caption", "published", "overlay_note")
+                or not self.ctx.settings.vr_bar_enabled):
             return
         data = payload if isinstance(payload, dict) else {}
+        if name == "published":
+            if data.get("channel", "mic") == "mic":
+                self.autohide.restart()         # 关了实时字幕的人只有这里才出字
+            return
         if name == "overlay_note":
+            self.autohide.restart()
             self._caption = (str(data.get("text") or ""), "")
             self._idle_since = self.clock() + OVERLAY_NOTE_S
             self._show()
             self.dirty = True
             return
         caption = (str(data.get("stable") or "").strip(), str(data.get("tentative") or "").strip())
-        if caption != self._caption:
+        fresh = self.autohide.heard("".join(caption), bool(data.get("final")))
+        if caption != self._caption and (fresh or self.visible):
             self._caption = caption
             self._show()
             self.dirty = True
@@ -82,7 +90,10 @@ class VrBar(QObject):
                 self._hide()
             return
         phase = state.get("phase")
-        if phase in ("recording", "finalizing"):
+        if self.autohide.away(phase):
+            if self.visible:
+                self._hide()
+        elif phase in ("recording", "finalizing"):
             self._idle_since = None
             loading = bool(self.ctx.models is not None and self.ctx.models.loading)
             status = phase_status(state, loading)[0]

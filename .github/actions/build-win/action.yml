@@ -104,6 +104,12 @@ runs:
       shell: pwsh
       run: python scripts/check_readme.py
 
+    # 朗读用的 Rust 库：源码钉死提交，在 runner 上现编，仓库里不放二进制
+    - name: 编译本机小模型朗读库
+      if: ${{ inputs.package == 'true' }}
+      shell: pwsh
+      run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_tts_native.ps1
+
     - name: 构建 exe
       if: ${{ inputs.package == 'true' }}
       shell: pwsh

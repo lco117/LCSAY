@@ -35,13 +35,34 @@ def _node(path: str, access: int = 0, kind: str = "", **children: dict) -> dict:
     return node
 
 
+#: 有插件要听头和手腕的位姿时才广播（VRChat 会一直往这里发，没人要就别招来）
+_vrsystem = False
+
+
+def set_vrsystem(on: bool) -> None:
+    global _vrsystem
+    _vrsystem = bool(on)
+
+
+def _vrsystem_node() -> dict:
+    parts = _node("/tracking/vrsystem")
+    parts["CONTENTS"] = {
+        name: _node(f"/tracking/vrsystem/{name}", 0, "",
+                    pose=_node(f"/tracking/vrsystem/{name}/pose", 2, "ffffff"))
+        for name in ("head", "leftwrist", "rightwrist")}
+    return _node("/tracking", vrsystem=parts)
+
+
 def tree() -> dict:
     """我们要收的参数。写着 `/avatar`，VRChat 就会把换模型和参数变化发过来。"""
-    return _node("/", avatar=_node(
+    root = _node("/", avatar=_node(
         "/avatar",
         change=_node("/avatar/change", 2, "s"),
         parameters=_node("/avatar/parameters",
                          MuteSelf=_node("/avatar/parameters/MuteSelf", 2, "T"))))
+    if _vrsystem:
+        root["CONTENTS"]["tracking"] = _vrsystem_node()
+    return root
 
 
 def host_info(osc_port: int) -> dict:
@@ -209,16 +230,56 @@ def find_vrchat_ports(seconds: float = FIND_SECONDS) -> list[int]:
         zc.close()
 
 
+class MuteState:
+    """VRChat 现在是不是静音：它推过来的和我们主动问到的记在同一份里，变了才 `on_change(muted)`。
+
+    两边各记各的会打架：它已经推过「开麦」、人又手动停了录音，下一次主动去问还当成刚刚开麦。
+    """
+
+    def __init__(self, on_change: Callable[[bool], None]) -> None:
+        self._on_change = on_change
+        self._lock = threading.Lock()
+        self._muted: bool | None = None
+        self._news = 0                          # 推送（和清空）的次数：看问的时候有没有新消息
+
+    def pushed(self, muted: bool) -> None:
+        with self._lock:
+            self._news += 1
+            self._set(muted)
+
+    def ask(self, read: Callable[[], bool | None]) -> bool | None:
+        """主动问一次，返回问到的。问的工夫里它又推过来了，就以推来的为准。"""
+        with self._lock:
+            news = self._news
+        muted = read()
+        with self._lock:
+            if muted is not None and news == self._news and self._set(muted):
+                log.info("读到 VRChat 当前静音状态：%s", "静音" if muted else "开麦")
+        return muted
+
+    def forget(self) -> None:
+        """重新开始联动：下一次知道的状态当成刚变的。"""
+        with self._lock:
+            self._news += 1
+            self._muted = None
+
+    def _set(self, muted: bool) -> bool:
+        if muted == self._muted:                # 换模型会重发一遍当前值
+            return False
+        self._muted = muted
+        self._on_change(muted)                  # 锁着调：两条线程同时来也不会前后颠倒
+        return True
+
+
 class MutePoller:
-    """后台线程：问 VRChat 现在是否静音，有变化（含第一次读到）就 `on_value(muted)`。
+    """后台线程：隔一阵问 VRChat 现在是否静音，记进 `state`。
 
     没找到游戏时每 5 秒再找；找到之后每 30 秒对一次，读失败就回到「重新找」。
     """
 
-    def __init__(self, on_value: Callable[[bool], None]) -> None:
-        self._on_value = on_value
+    def __init__(self, state: MuteState) -> None:
+        self._state = state
         self._stop = threading.Event()
-        self._last: bool | None = None
         self._port = 0
         self._thread = threading.Thread(target=self._run, name="oscquery-mute", daemon=True)
         self._thread.start()
@@ -241,15 +302,14 @@ class MutePoller:
                     break
             if not self._port:
                 return FIND_EVERY
-        muted = read_mute(self._port)
-        if muted is None:
+        if self._state.ask(self._read) is None:
             self._port = 0                      # 游戏关了或换了端口：下一轮重新找
             return FIND_EVERY
-        if muted != self._last and not self._stop.is_set():
-            self._last = muted
-            log.info("读到 VRChat 当前静音状态：%s", "静音" if muted else "开麦")
-            self._on_value(muted)
         return CHECK_EVERY
+
+    def _read(self) -> bool | None:
+        muted = read_mute(self._port)
+        return None if self._stop.is_set() else muted
 
     def close(self) -> None:
         self._stop.set()

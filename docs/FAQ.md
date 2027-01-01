@@ -133,7 +133,7 @@ Google 还要确认项目里启用了 Cloud Translation API 并开了结算。�
 `caption_min_silence_ms`，默认 500 ms，即连续静音 500 ms 就把当前这句封口投给翻译。调小
 （最小 200）出译文更快，代价是换气会被切成两句；调大到 800~1000 更稳，但句末要多等这么久。
 
-chatbox 那边还有 3.5 s 的节流下限（`min_interval_s`），那是为了不被后一条盖掉。
+chatbox 那边还有默认 1.5 s 的节流下限（`min_interval_s`），那是为了不被后一条盖掉。
 
 ## 长句子被切成好几条气泡
 
@@ -147,9 +147,8 @@ chatbox 那边还有 3.5 s 的节流下限（`min_interval_s`），那是为了�
 
 ## 能在 macOS / Linux 上用吗
 
-不能，也没有计划：悬浮条鼠标穿透、全局热键、剪贴板都是 Win32 调用。
-识别与翻译的内核（`asr.py` / `translator.py` / `incr.py`）是纯 Python，
-想移植的话把 UI 与 `outputs.py` 的 Win32 部分替换掉就行。
+macOS 不能。Linux 版刚开始做，还没有公开下载，见 [Linux 版](LINUX.md)：
+麦克风说话、听别人说话、识别、翻译、发到 VRChat 气泡、全局热键能用，屏幕翻译和 VR 还不行。
 
 ## 会不会把我的语音传到别处
 

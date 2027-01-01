@@ -15,6 +15,7 @@ from ..audio_process import split_apps
 from ..i18n import tr
 from ..live_speaker import LiveSpeaker
 from ..spatial import SpatialInfo
+from ..stream_asr import said_ago
 from ..vad import (
     BLOCK_SAMPLES,
     Segment,
@@ -26,6 +27,7 @@ from ..vad import (
 from ..vision_name import DETECT_SIDE, GAME, PLAYERS
 from ..voice_split import Voice, clearly_two, split_voices
 from ..vrchat_log import everyone
+from ..zhconv import base_lang
 from ._base import EngineBase
 from ._common import _lifecycle, log, new_stream, rolling_config, streaming_only
 
@@ -35,6 +37,8 @@ SPATIAL_REPEAT_S = 0.5
 SPLIT_MIN_S = 1.2
 #: 看名牌时连着这么多次拿不到窗口的画面，就提示一次
 NAME_BLIND = 5
+#: 字刚出来、句子刚切好时，这句最早可能是这么多秒前开的口（切好的另加它自己的长度）
+ONLY_LEAD_S = 2.0
 
 
 class SpeakerMixin(EngineBase):
@@ -82,12 +86,14 @@ class SpeakerMixin(EngineBase):
                 rolling.turn_end = self.turn_judge() if s.speaker_turn_end else None
                 rolling.cfg.hold_ms = s.speaker_turn_wait_s * 1000.0
                 rolling.cfg.rescue_lost = True     # 几个人抢话时，认出来过的话别被后面的盖掉
+                rolling.cfg.long_s = rolling.cfg.max_window_s / 2  # 几个人轮流接话，别攒成一长串
                 rolling.split = self._split_crowd
             rolling.on_partial = self._on_speaker_partial
             rolling.on_final = lambda text, r=rolling: self._on_speaker_final(
                 text, r.final_audio, r.last_infer_ms, getattr(r, "final_pan", None),
-                getattr(r, "final_more", False), getattr(r, "final_end", None))
-            rolling.on_empty = self._names.drop     # 笑了几声没出字：看到的名牌不算到下一句
+                getattr(r, "final_more", False), getattr(r, "final_end", None),
+                getattr(r, "final_lang", ""))
+            rolling.on_empty = self._on_speaker_empty
             if hasattr(rolling, "on_error"):
                 rolling.on_error = lambda message: self.emit(
                     "error", {"message": message, "channel": "speaker"})
@@ -110,7 +116,7 @@ class SpeakerMixin(EngineBase):
             apps = []                               # 设置是从别的机器带来的：照旧听整个系统
         exe = " + ".join(apps)
         self._speaker_only = exe
-        stream: Any                     # 两种采集流，接口只部分相同
+        stream: Any = None              # 两种采集流，接口只部分相同
         try:
             if len(apps) > 1:
                 stream = audio_process.ProcessMixStream(apps, self._on_speaker_audio, 1024)
@@ -138,7 +144,9 @@ class SpeakerMixin(EngineBase):
             stream.spatial = self._spatial          # 下混之前量左右声道（没开方位也量，几乎不花钱）
             stream.start()
         except Exception as exc:  # noqa: BLE001
-            self._speaker_seg = None
+            # 识别线程已经开了：留着它，闲置时就不会自动卸载模型
+            self._speaker_stream, self._speaker_seg = stream, None
+            self.end_speaker(wait=False)
             self._speaker_phase = "error"
             message = f"打开扬声器通道失败：{exc}"
             self.last_error = message
@@ -156,7 +164,8 @@ class SpeakerMixin(EngineBase):
         return {"ok": True, "device": self._speaker_device, "backend": backend}
 
     @_lifecycle
-    def end_speaker(self) -> dict:
+    def end_speaker(self, wait: bool = True) -> dict:
+        """停下扬声器通道。`wait=False`：最后没说完的那句不要了（卸载模型、退出时）。"""
         stream, self._speaker_stream = self._speaker_stream, None
         if stream is not None:
             try:
@@ -169,13 +178,16 @@ class SpeakerMixin(EngineBase):
         rolling, self._speaker_rolling = self._speaker_rolling, None
         if rolling is not None:
             try:
-                rolling.stop()          # 内部会把最后半句 flush 成 final
+                self._stop_stream(rolling, wait)    # 内部会把最后半句 flush 成 final
                 log.info("扬声器实时字幕结束：%d 轮重识别，跳过 %d 轮，停顿省掉 %d 轮，"
                          "窗口强切 %d 次（停顿处 %d），识别累计 %.1f s",
                          rolling.passes, rolling.skipped, rolling.idle_skips,
                          rolling.forced_final, rolling.valley_cuts, rolling.infer_total)
                 if getattr(rolling, "turn_end", None) is not None:
                     log.info("断句模型：%d 次停顿判为还没说完", rolling.holds)
+                if getattr(rolling, "stop_cuts", 0) or getattr(rolling, "stop_ends", 0):
+                    log.info("说得太长：在句号处切开 %d 次，停在句号上直接定稿 %d 次",
+                             rolling.stop_cuts, rolling.stop_ends)
                 if getattr(rolling, "rescued", 0):
                     log.info("定稿时丢了一句、切开找回来：%d 次", rolling.rescued)
                 if getattr(rolling, "splits", 0):
@@ -256,7 +268,8 @@ class SpeakerMixin(EngineBase):
     def _submit_segment(self, segment: Segment) -> None:
         """没开实时字幕时切出来的一句：送去识别。等字认出来时下一个人可能已经在说了，
         所以方位和看到的名牌现在就收好，跟着这一句走。"""
-        heard = {"spot": self._take_spatial(), "tags": self._names.cut()}
+        heard = {"spot": self._take_spatial(), "tags": self._names.cut(),
+                 "only": self._only_one(segment.duration + ONLY_LEAD_S)}
         if segment.duration >= 0.25:
             self._ensure_asr_queue().submit("speaker", segment.audio, heard)
 
@@ -330,41 +343,68 @@ class SpeakerMixin(EngineBase):
             return                                  # 字幕关着（Edge 照样流式识别，只是不画）
         stable = self._recognized(stable, "speaker")
         tentative = self._recognized(tentative, "speaker")
+        if stable or tentative:
+            self._names.only(self._only_one(ONLY_LEAD_S))
         self.emit("speaker_caption", {"stable": stable, "tentative": tentative,
                                       "final": False})
         self.offer_partial("speaker", stable, tentative)
 
+    def _on_speaker_empty(self) -> None:
+        """笑了几声、最后没出字：看到的名牌不算到下一句。"""
+        self._names.drop()
+
     def _on_speaker_final(self, text: str, audio: np.ndarray | None = None,
                           infer_ms: float = 0.0, pan: float | None = None,
-                          more: bool = False, end: int | None = None) -> None:
+                          more: bool = False, end: int | None = None,
+                          heard: str = "") -> None:
         """一句定稿：先让窗口收掉实时行，再把这一句投进翻译通道。
 
         投递走 `feed_sentence(channel="speaker")` —— 和麦克风那条完全同一条路
         （逐句同传队列 → 翻译 → 该通道出口），区别只有通道名与语言对。
 
         `pan`：几个人同时说话、按方向分开识别时，这一句在哪边；`more`：另一个人的那句还在后面。
-        `end`：这一句到第几个采样点为止。
+        `end`：这一句到第几个采样点为止；`heard`：识别模型说这句是什么语言。
         """
         self.finish_partial("speaker")
         text = self._recognized((text or "").strip(), "speaker")
-        extra = self._record("speaker", text, audio) if text else {}
+        ago = said_ago(self._speaker_rolling)
+        extra = self._record("speaker", text, audio, ago) if text else {}
         self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True,
                                       "line": extra.get("meta", {}).get("line", 0)})
         self._emit_final_spatial(self._take_spatial(pan, end),
                                  int(extra.get("meta", {}).get("line", 0) or 0), text)
-        if self.settings().spatial_read_name:
-            self._names.finish(int(extra.get("meta", {}).get("line", 0) or 0), text, pan, more)
+        said = ago + (0.0 if audio is None else len(audio) / TARGET_SR)
+        only = self._only_one(said) if text else ""
+        if self.settings().spatial_read_name or only or self._names.guessing:
+            self._names.finish(int(extra.get("meta", {}).get("line", 0) or 0), text, pan, more,
+                               only=only)
         if self._live_speaker is not None and not more:     # 放在定稿之后：新猜的人名要落在下一行
             self._live_speaker.finished()
         if not text:
             return
-        if pan is None:                             # 已经分开的，每句里只有一个人
+        if pan is None and not only:                # 已经分开的，每句里只有一个人
             self.mark_overlap(text, audio, extra.get("meta", {}).get("line", 0))
         self._crowd = None
         stt_ms = float(infer_ms or 0.0)
         self.emit("asr", {"text": text, "channel": "speaker", "audio_s": 0.0,
                           "infer_ms": round(stt_ms)})
-        self.feed_sentence(text, stt_ms or None, channel="speaker", **extra)
+        self.follow_language(text, heard)
+        meta = dict(extra.get("meta") or {})
+        if heard:
+            meta["heard"] = heard
+        self.feed_sentence(text, stt_ms or None, channel="speaker", meta=meta)
+
+    def follow_language(self, text: str, heard: str = "") -> None:
+        """开了「气泡语言跟着对方换」：对方换了一种语言说话，就告诉界面去改目标语言。"""
+        s = self.settings()
+        if not getattr(s, "follow_lang", False):
+            return
+        mine = s.speaker_target_lang if s.source_lang == "auto" else s.source_lang
+        room = self.journal.roster.room()
+        lang = self._follower.hear(text, heard, mine, f"{room.world}/{room.arrived_at:.0f}")
+        if lang and lang != base_lang(s.target_lang):
+            log.info("对方在说 %s，气泡的目标语言从 %s 换过去", lang, s.target_lang)
+            self.emit("follow_lang", {"lang": lang})
 
     def _split_crowd(self, audio: np.ndarray) -> list[Voice]:
         """这一句里有几个人叠着说，就按方向分开。
@@ -377,10 +417,10 @@ class SpeakerMixin(EngineBase):
         if (not self.settings().speaker_split_voices or len(audio) < SPLIT_MIN_S * TARGET_SR
                 or not speaker_models.segmentation_installed()):
             return []
-        self._crowd = self._overlap.check(audio)
+        mixed, self._crowd = self._overlap.check(audio)
         stereo = self._stereo.stereo_of(audio)
         voices = split_voices(stereo) if stereo is not None else []
-        return voices if self._crowd or clearly_two(voices) else []
+        return voices if mixed or clearly_two(voices) else []
 
     def _take_spatial(self, pan: float | None = None,
                       end: int | None = None) -> SpatialInfo | None:
@@ -437,6 +477,16 @@ class SpeakerMixin(EngineBase):
             self._recorded = everyone()
         return self._recorded
 
+    def _only_one(self, seconds: float) -> str:
+        """最近 `seconds` 秒里，VRChat 房间里一直只有我和另一个人：听到的就是他说的，返回他的名字。
+
+        单独听 VRChat 时才算：听整个系统时，浏览器、聊天软件里的人声也混在里面。"""
+        s = self.settings()
+        if (not (s.spatial_read_name or getattr(s, "saves_voices", False))
+                or self._speaker_only.lower() != GAME.lower()):
+            return ""
+        return self.journal.roster.room().only(time.time() - seconds)
+
     def _name_engine(self) -> Any:
         """认名牌用的图像识别：第一次用时加载；没下好就说一声，下好模型或重新打开开关前不再试。
 
@@ -478,7 +528,7 @@ class SpeakerMixin(EngineBase):
     def _on_journal(self, name: str, payload: dict | None = None) -> None:
         """会话历史那边发的事件：照常往外发；定稿后认出的声音拿去补名牌上的名字。"""
         self.emit(name, payload)
-        if (name == "speaker_label" and payload and payload.get("how") != "tag"
+        if (name == "speaker_label" and payload and payload.get("how") not in ("tag", "room")
                 and not payload.get("also")                                     # 几个人的不补
                 and self.settings().spatial_read_name):
             self._names.label(int(payload.get("line") or 0), str(payload.get("src") or ""),

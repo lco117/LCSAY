@@ -57,7 +57,7 @@ def test_steps_visit_their_pages_and_ring_targets(setup, qtbot):
     ctx, win, startup, _messages = setup
     startup.start_wizard()
     wizard = startup.wizard
-    assert wizard is not None and len(wizard.steps) == 3
+    assert wizard is not None and len(wizard.steps) == 4
     places = set()
     for index, step in enumerate(wizard.steps):
         assert wizard.index == index

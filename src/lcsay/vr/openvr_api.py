@@ -50,6 +50,13 @@ def stick_direction(x: float, y: float) -> str:
     return "stick_up" if y > 0 else "stick_down"
 
 
+def _binary() -> dict[str, str]:
+    """应用清单里写的程序位置。AppImage 里的那个退出后就没了，要写外面的文件。"""
+    if sys.platform == "linux":
+        return {"binary_path_linux": os.environ.get("APPIMAGE") or sys.executable}
+    return {"binary_path_windows": sys.executable}
+
+
 class VrError(Exception):
     """连接或调用 SteamVR 失败。"""
 
@@ -69,6 +76,7 @@ class OpenVrBackend:
         self._action_sets: Any = None
         #: 用户微调射线的角度（度）：(往上, 往外)。往外 = 右手偏右、左手偏左
         self.aim_trim = (0.0, 0.0)
+        self._gl_shared: dict[int, Any] = {}    # Linux：取来的 VR 画面 → 还回去时要的句柄
         self._aim_source: bool | None = None    # 上次射线用的是不是指尖姿态（只为记日志）
 
     # ---------- 连接 ----------
@@ -98,7 +106,7 @@ class OpenVrBackend:
             path = directory / "lcsay.vrmanifest"
             path.write_text(json.dumps({"source": "builtin", "applications": [{
                 "app_key": APP_KEY, "launch_type": "binary",
-                "binary_path_windows": sys.executable, "is_dashboard_overlay": True,
+                **_binary(), "is_dashboard_overlay": True,
                 "strings": {"en_us": {"name": "LCSAY", "description": "LCSAY"}},
             }]}, indent=2), encoding="utf-8")
             apps = self.vr.IVRApplications()
@@ -177,6 +185,25 @@ class OpenVrBackend:
             hands[hand] = None if found is None else tuple(row[3] for row in found)
         return matrix(openvr.k_unTrackedDeviceIndex_Hmd), hands
 
+    def frame_head(self) -> list[list[float]] | None:
+        """眼前这帧画面是按头在哪、朝哪画的。
+
+        `poses()` 是「此刻」，转头时和画面差着几十毫秒，译文会贴歪。游戏用的不是站立
+        坐标系、或取不到时，退回 `poses()`。
+        """
+        openvr = self.vr
+        try:
+            compositor = openvr.VRCompositor()
+            if compositor.getTrackingSpace() == openvr.TrackingUniverseStanding:
+                pose, _game = compositor.getLastPoseForTrackedDeviceIndex(
+                    openvr.k_unTrackedDeviceIndex_Hmd)
+                if pose.bPoseIsValid:
+                    m = pose.mDeviceToAbsoluteTracking
+                    return [[float(m[r][c]) for c in range(4)] for r in range(3)]
+        except Exception as exc:                # noqa: BLE001
+            log.debug("取不到画面那一刻的头部位置：%s", exc)
+        return self.poses()[0]
+
     def hand_matrices(self) -> dict[str, list[list[float]] | None]:
         """{手: 3x4 矩阵}（站立坐标系）；手柄的 -z 是它指着的方向。"""
         openvr = self.vr
@@ -254,6 +281,8 @@ class OpenVrBackend:
 
         pyopenvr 包装的这两个函数把指针再取了一次地址，直接走函数表。
         """
+        if sys.platform == "linux":
+            return self._mirror_gl(right)
         openvr = self.vr
         compositor = openvr.VRCompositor()
         view = ctypes.c_void_p()
@@ -264,8 +293,26 @@ class OpenVrBackend:
             raise VrError(f"取不到 VR 画面（CompositorError {int(error)}）")
         return int(view.value or 0)
 
+    def _mirror_gl(self, right: bool) -> int:
+        """同上，给的是 OpenGL 纹理号。调之前上下文要是当前的。"""
+        openvr = self.vr
+        table = openvr.VRCompositor().function_table
+        texture, shared = ctypes.c_uint32(), ctypes.c_void_p()
+        error = table.getMirrorTextureGL(openvr.Eye_Right if right else openvr.Eye_Left,
+                                         ctypes.byref(texture), ctypes.byref(shared))
+        if error or not texture.value:
+            raise VrError(f"取不到 VR 画面（CompositorError {int(error)}）")
+        table.lockGLSharedTextureForAccess(shared)
+        self._gl_shared[texture.value] = shared
+        return int(texture.value)
+
     def release_mirror(self, view: int) -> None:
-        if view:
+        shared = self._gl_shared.pop(view, None)
+        if shared is not None:
+            table = self.vr.VRCompositor().function_table
+            table.unlockGLSharedTextureForAccess(shared)
+            table.releaseSharedGLTexture(view, shared)
+        elif view:
             self.vr.VRCompositor().function_table.releaseMirrorTextureD3D11(
                 ctypes.c_void_p(view))
 
@@ -390,11 +437,12 @@ class OpenVrBackend:
             self.overlay.hideOverlay(handle)
 
     def set_texture(self, handle: int, texture_pointer: int) -> None:
-        """`texture_pointer` 是 `ID3D11Texture2D*`。"""
+        """`texture_pointer` 是 `ID3D11Texture2D*`；Linux 上是 OpenGL 的纹理号。"""
         openvr = self.vr
         texture = openvr.Texture_t()
         texture.handle = int(texture_pointer)
-        texture.eType = openvr.TextureType_DirectX
+        texture.eType = (openvr.TextureType_OpenGL if sys.platform == "linux"
+                         else openvr.TextureType_DirectX)
         texture.eColorSpace = openvr.ColorSpace_Auto
         self.overlay.setOverlayTexture(handle, texture)
 

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -19,6 +21,8 @@ from lcsay.settings import Settings
 from lcsay.ui import app as app_module
 
 SERVICES = ("tray", "startup", "updates")
+#: 夹具会把它换成空的，先留一份真的
+FORCE_EXIT = app_module.LcsayQtApp._force_exit
 
 
 class Recorder:
@@ -252,6 +256,16 @@ def test_toggle_reports_problems(shell, monkeypatch, outcome):
     assert posted == expected[outcome]
 
 
+def test_autostopped_dictation_says_so_in_the_window_and_on_the_bar(shell, monkeypatch):
+    flashed: list[str] = []
+    posted: list = []
+    monkeypatch.setattr(shell.ctx, "flash", flashed.append)
+    monkeypatch.setattr(shell.ctx.bridge, "post", lambda name, data: posted.append((name, data)))
+    shell._on_engine_event("dictation_stopped", {"seconds": 30})
+    assert flashed == ["30 秒没有新的字，已停止录音"]
+    assert posted == [("overlay_note", {"text": flashed[0]})]
+
+
 @pytest.mark.parametrize("restarting", [False, True])
 def test_quit_closes_everything_once(shell, calls, monkeypatch, restarting):
     timers: list = []
@@ -283,6 +297,37 @@ def test_quit_closes_everything_once(shell, calls, monkeypatch, restarting):
         assert expected in calls
     shell.request_quit()
     assert "updates.guard_quit" in calls
+
+
+def test_stuck_exit_ends_without_crashing():
+    """退出时有线程没停下：到点直接结束，退出码是 0，不是访问冲突，也不等那个线程。"""
+    code = ("import threading, time\n"
+            "from lcsay.ui.app import end_now\n"
+            "threading.Thread(target=time.sleep, args=(60,)).start()\n"
+            "end_now()\n")
+    done = subprocess.run([sys.executable, "-c", code], timeout=50, check=False)
+    assert done.returncode == 0
+
+
+def test_force_exit_does_not_wait_for_a_stuck_log(shell, monkeypatch):
+    """硬盘掉线时写日志会一直等：照样得结束。"""
+    release = threading.Event()
+    did: list[str] = []
+    monkeypatch.setattr(app_module, "_log_stuck", lambda: release.wait(30))
+    monkeypatch.setattr(app_module, "end_now", lambda: did.append("结束"))
+    FORCE_EXIT(shell)
+    release.set()
+    assert did == ["结束"]
+
+
+def test_force_exit_reopens_first_when_restarting(shell, monkeypatch):
+    did: list[str] = []
+    monkeypatch.setattr(app_module, "relaunch", lambda: did.append("重开"))
+    monkeypatch.setattr(app_module, "end_now", lambda: did.append("结束"))
+    FORCE_EXIT(shell)
+    shell.restarting = True
+    FORCE_EXIT(shell)
+    assert did == ["结束", "重开", "结束"]
 
 
 def test_about_to_quit_survives_errors(shell, monkeypatch):

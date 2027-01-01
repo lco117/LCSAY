@@ -6,12 +6,14 @@ from __future__ import annotations
 import threading
 import time
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
 from lcsay import outputs
 from lcsay.dictation import Dictation, rest_after, run_on, settled, spaced
-from lcsay.engine import Engine
+from lcsay.engine import PHASE_RECORDING, Engine
+from lcsay.engine.mic import autostop_after
 from lcsay.settings import Settings
 
 
@@ -32,18 +34,22 @@ class Desk:
         self.copied: list[str] = []
         self.held = False
         self.mine = False
+        self.front = 1
+        self.places: list[tuple[int, str]] = []
         self.fail: Exception | None = None
         monkeypatch.setattr(outputs, "held_modifier", lambda: self.held)
         monkeypatch.setattr(outputs, "foreground_is_mine", lambda: self.mine)
+        monkeypatch.setattr(outputs, "foreground_window", lambda: 99 if self.mine else self.front)
         monkeypatch.setattr(outputs, "paste_text", self.paste)
         monkeypatch.setattr(outputs, "set_clipboard",
                             lambda text: self.copied.append(text) or True)
 
-    def paste(self, text, delay_ms=0):
+    def paste(self, text, delay_ms=0, window=0):
         if self.fail is not None:
             error, self.fail = self.fail, None
             raise error
         self.pasted.append(text)
+        self.places.append((window, text))
         return True
 
 
@@ -137,6 +143,36 @@ def test_a_new_recording_starts_from_scratch(desk, dictation):
     assert wait_for(lambda: desk.pasted == ["今天天气", "今天天气不错"])
 
 
+@pytest.mark.parametrize(("ahead", "first", "again", "second", "whole"), [
+    ("先去吃饭。然后", "先去吃饭。", "然后", "然后看电影。", "先去吃饭。然后看电影。"),
+    ("Let us eat. Then we", "Let us eat.", "Then we", "Then we go.", "Let us eat. Then we go. "),
+])
+def test_a_long_sentence_cut_in_two_is_not_pasted_twice(desk, dictation, ahead, first, again,
+                                                        second, whole):
+    """说得太长从中间切开时，后半截开头的几个字已经贴出去了。"""
+    dictation.follow(ahead + " ")
+    assert wait_for(lambda: desk.pasted == [ahead])
+    dictation.follow(first)
+    dictation.put(first, True)
+    dictation.follow(again + " ")
+    desk.front = 2                                              # 切走了：两截当一句，等切回来再贴
+    dictation.put(second)
+    time.sleep(0.6)
+    assert desk.pasted == [ahead]
+    desk.front = 1
+    assert wait_for(lambda: "".join(desk.pasted) == whole)
+    dictation.put("好。")
+    assert wait_for(lambda: "".join(desk.pasted) == whole + "好。")
+
+
+def test_a_cut_before_anything_ahead_was_pasted_goes_on_as_usual(desk, dictation):
+    dictation.follow("先去")
+    dictation.put("先去吃饭。", True)
+    dictation.follow("然后")
+    dictation.put("然后看电影。")
+    assert wait_for(lambda: "".join(desk.pasted) == "先去吃饭。然后看电影。")
+
+
 def test_sentences_are_pasted_in_order(desk, dictation):
     for text in ("第一句。", "Second one.", "", "第三句。"):
         dictation.put(text)
@@ -177,7 +213,7 @@ def test_a_hotkey_pressed_at_the_last_moment_does_not_lose_words(desk, dictation
     """正要贴的时候按下停止录音的热键：松手后补上，那几个字不能丢。"""
     tries: list[str] = []
 
-    def paste(text, delay_ms=0):
+    def paste(text, delay_ms=0, window=0):
         tries.append(text)
         if len(tries) == 1:
             desk.held = True
@@ -202,6 +238,111 @@ def test_ctrl_v_is_only_sent_with_no_modifier_down(monkeypatch):
     monkeypatch.setattr(outputs, "held_modifier", lambda: True)
     monkeypatch.setattr(outputs, "RELEASE_WAIT_S", 0.05)
     assert not outputs.paste_text("字", delay_ms=0) and sent == [1]     # 一直按着：这次不发
+
+
+@pytest.fixture()
+def away(desk):
+    """说到一半切走了：头几个字贴在 1 号窗口，现在在 2 号窗口，剩下的在等。"""
+    told: list[bool] = []
+    made = Dictation(lambda: 0, enabled=lambda: desk.enabled, on_away=told.append)
+    desk.enabled, desk.told = True, told
+    made.follow("今天天气")
+    assert wait_for(lambda: desk.places == [(1, "今天天气")])
+    desk.front = 2
+    made.put("今天天气不错。")
+    assert wait_for(lambda: told == [True])
+    yield made
+    made.close()
+
+
+def test_the_rest_waits_until_i_switch_back(desk, away):
+    time.sleep(0.25)
+    assert desk.pasted == ["今天天气"]
+    desk.front = 1
+    assert wait_for(lambda: desk.places[1:] == [(1, "不错。")])
+    assert wait_for(lambda: desk.told == [True, False])
+
+
+def test_a_new_sentence_goes_to_the_new_window(desk, away):
+    away.follow("出去玩")
+    assert wait_for(lambda: desk.places[1:] == [(2, "出去玩")])
+    away.put("出去玩吧。")
+    assert wait_for(lambda: desk.places[2:] == [(2, "吧。")])
+    desk.front = 1                              # 上一句剩下的已经不要了
+    time.sleep(0.25)
+    assert len(desk.places) == 3 and desk.told == [True, False]
+
+
+def test_a_glance_at_lcsay_does_not_drop_the_rest(desk, away):
+    desk.mine = True
+    away.follow("出去玩")
+    time.sleep(0.25)
+    assert len(desk.pasted) == 1 and desk.copied == []
+    desk.mine, desk.front = False, 1
+    assert wait_for(lambda: "".join(desk.pasted) == "今天天气不错。出去玩")
+
+
+def test_a_finished_sentence_said_in_lcsay_is_copied(desk, away):
+    desk.mine = True
+    away.put("新的一句。")
+    assert wait_for(lambda: desk.copied == ["新的一句。"])
+    assert wait_for(lambda: desk.told == [True, False]) and len(desk.pasted) == 1
+
+
+def test_words_follow_me_to_the_new_window_unless_asked_to_wait(desk):
+    """默认：说到一半切了窗口，剩下的贴进当时正在用的窗口，不用等。"""
+    told: list[bool] = []
+    made = Dictation(lambda: 0, on_away=told.append, pinned=lambda: False)
+    try:
+        made.follow("今天天气")
+        assert wait_for(lambda: desk.places == [(1, "今天天气")])
+        desk.front = 2
+        made.put("今天天气不错。")
+        assert wait_for(lambda: desk.places[1:] == [(2, "不错。")])
+        assert told == [] and not Settings().dictation_same_window
+    finally:
+        made.close()
+
+
+def test_turning_it_off_while_waiting_lets_the_rest_go(desk):
+    pinned = [True]
+    made = Dictation(lambda: 0, pinned=lambda: pinned[0])
+    try:
+        made.follow("今天天气")
+        assert wait_for(lambda: len(desk.places) == 1)
+        desk.front = 2
+        made.put("今天天气不错。")
+        time.sleep(0.25)
+        assert len(desk.places) == 1
+        pinned[0] = False
+        assert wait_for(lambda: desk.places[1:] == [(2, "不错。")])
+    finally:
+        made.close()
+
+
+def test_the_rest_is_dropped_when_switched_off_or_too_late(desk, away, monkeypatch):
+    desk.enabled = False
+    assert wait_for(lambda: desk.told == [True, False])
+    desk.enabled = True
+    monkeypatch.setattr("lcsay.dictation.AWAY_KEEP_S", 0.2)
+    away.follow("出去玩")
+    assert wait_for(lambda: desk.places[1:] == [(2, "出去玩")])
+    desk.front = 3
+    away.put("出去玩吧。")
+    assert wait_for(lambda: desk.told == [True, False, True, False])
+    desk.front = 2
+    time.sleep(0.25)
+    assert len(desk.places) == 2
+
+
+def test_switching_right_before_the_paste_does_not_hit_the_new_window(monkeypatch):
+    front, sent = [1], []
+    monkeypatch.setattr(outputs, "set_clipboard", lambda _text: front.__setitem__(0, 2) or True)
+    monkeypatch.setattr(outputs, "held_modifier", lambda: False)
+    monkeypatch.setattr(outputs, "foreground_window", lambda: front[0])
+    monkeypatch.setattr(outputs, "send_ctrl_v", lambda: sent.append(1) or True)
+    assert not outputs.paste_text("字", delay_ms=0, window=1) and sent == []
+    assert outputs.paste_text("字", delay_ms=0, window=2) and sent == [1]
 
 
 def test_one_failure_does_not_stop_the_rest(desk, dictation):
@@ -233,7 +374,8 @@ def engine(monkeypatch, tmp_path):
     made = Engine(lambda: settings)
     made.cfg = settings
     said: list[str] = []
-    monkeypatch.setattr(made._dictation, "put", said.append)
+    monkeypatch.setattr(made._dictation, "put",
+                        lambda text, more=False: said.append(text + "+" * more))
     monkeypatch.setattr(made._dictation, "follow", lambda text: said.append(f"{text}…"))
     monkeypatch.setattr(made._incr, "feed", lambda *_a, **_kw: None)
     made.said = said
@@ -263,6 +405,15 @@ def test_the_microphone_pastes_while_i_am_still_talking(engine):
     assert engine.said[2:] == ["然后，去吃火锅。"]
 
 
+def test_a_cut_sentence_is_marked_for_pasting(engine):
+    engine._caption._rolling = SimpleNamespace(final_cut=True)
+    engine._caption._on_final("先去吃饭。")
+    engine._caption._rolling = SimpleNamespace(final_cut=False)
+    engine._caption._on_final("然后看电影。")
+    engine._caption._rolling = None
+    assert engine.said == ["先去吃饭。+", "然后看电影。"]
+
+
 def test_the_other_auto_paste_pauses(engine, monkeypatch):
     pasted: list[str] = []
     monkeypatch.setattr("lcsay.engine.publish.paste_text",
@@ -289,3 +440,98 @@ def test_a_translation_does_not_replace_what_is_being_pasted(monkeypatch):
         outputs.set_clipboard("译文")
     worker.join(3.0)
     assert order == ["原文", "粘贴", "译文"]
+
+
+# ---------------------------------------------------------------- 很久没说话就停止录音
+class QuietMic:
+    """打开成功、一直没声音的麦克风。"""
+
+    def __init__(self, *_a, **_kw):
+        pass
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+
+@pytest.fixture()
+def talking(engine, monkeypatch):
+    """能真的开始录音的引擎；安静半秒左右就算「很久没说话」。"""
+    monkeypatch.setattr("lcsay.engine.mic.MicStream", QuietMic)
+    monkeypatch.setattr("lcsay.engine.mic.autostop_after", lambda _s: 0.6)
+    engine.cfg.dictation_autostop = True
+    engine.asr = SimpleNamespace(transcribe=lambda _pcm: SimpleNamespace(text=""),
+                                 try_transcribe=lambda _pcm: None, close=lambda: None)
+    engine._incr = MagicMock(active=False)               # 不要真的连翻译端点
+    engine._incr.snapshot.return_value = {}
+    monkeypatch.setattr(engine.stats, "save", lambda: None)
+    engine.heard = []
+    monkeypatch.setattr(engine, "emit", lambda name, data: engine.heard.append((name, data)))
+    yield engine
+    engine.cancel()
+
+
+def stopped(engine) -> bool:
+    return any(name == "dictation_stopped" for name, _data in engine.heard)
+
+
+def test_a_forgotten_recording_stops_by_itself(talking):
+    talking.toggle()
+    assert wait_for(lambda: stopped(talking)) and talking.phase != PHASE_RECORDING
+
+
+def test_talking_keeps_it_going_and_noise_does_not(talking):
+    talking.toggle()
+    started = time.time()
+    while time.time() - started < 1.6:                    # 一直有新的字
+        talking._caption._on_partial("说" * int((time.time() - started) * 20 + 1), "")
+        time.sleep(0.05)
+    assert talking.phase == PHASE_RECORDING and not stopped(talking)
+    said = talking._caption.stable
+    until = time.time() + 5
+    while time.time() < until and not stopped(talking):   # 杂音：同一句反复被认出来
+        talking._caption._on_partial(said, "")
+        time.sleep(0.05)
+    assert stopped(talking)
+
+
+def test_only_what_i_started_by_a_press_stops_by_itself(talking):
+    """按住说话、跟着游戏里的麦克风走：什么时候停由手和游戏说了算。"""
+    talking.begin()
+    time.sleep(1.5)
+    assert talking.phase == PHASE_RECORDING
+    talking.end()
+    assert wait_for(lambda: talking.phase != "finalizing")
+    talking.toggle()
+    talking.begin()                                       # 按了热键，又在游戏里开了麦
+    time.sleep(1.5)
+    assert talking.phase == PHASE_RECORDING and not stopped(talking)
+
+
+def test_switching_it_on_midway_counts_from_that_moment(talking):
+    talking.cfg.dictation_autostop = False
+    talking.toggle()
+    time.sleep(1.5)
+    assert talking.phase == PHASE_RECORDING
+    at = time.time()
+    talking.cfg.dictation_autostop = True
+    assert wait_for(lambda: stopped(talking)) and time.time() - at >= 0.5
+
+
+def test_slow_recognition_is_not_taken_for_silence(talking, monkeypatch):
+    """整句说完才出字的识别：正说着的那句还没出字，不算安静；太久没出字就不等了。"""
+    monkeypatch.setattr("lcsay.engine.mic.result_due", lambda _s: 2.5)
+    monkeypatch.setattr("lcsay.engine.caption.CaptionService.speaking", True)
+    talking.toggle()
+    time.sleep(1.5)
+    assert talking.phase == PHASE_RECORDING and not stopped(talking)
+    assert wait_for(lambda: stopped(talking))
+
+
+def test_quiet_time_goes_from_one_second_to_a_thousand():
+    s = Settings()
+    assert not s.dictation_autostop and autostop_after(s) == s.dictation_autostop_s
+    for given, kept in ((0, 1), (1, 1), (1000, 1000), (5000, 1000)):
+        assert Settings.from_dict({"dictation_autostop_s": given}).dictation_autostop_s == kept

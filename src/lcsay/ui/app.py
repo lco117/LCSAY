@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import traceback
 from typing import TYPE_CHECKING
 
@@ -25,7 +26,8 @@ from .. import __version__, fonts, startup_marker, winsplash
 from ..boot import BootTimer
 from ..i18n import set_language, tr
 from ..logsetup import set_level, setup_logging
-from ..settings import Settings, read_ui_scale, refresh_languages
+from ..paths import is_appimage
+from ..settings import LANG_LABELS, Settings, read_ui_scale, refresh_languages
 from . import fontwarm
 from .appicon import app_icon
 from .fontwarm import installed, warm_in_background
@@ -33,6 +35,7 @@ from .splash import show_splash
 
 if TYPE_CHECKING:
     from ..engine import Engine
+    from ..history_backup import Recovery
     from ..soundpad import SoundPad
     from .quick_input import QuickInput
 
@@ -52,9 +55,9 @@ FADE_MS = 200
 #: QApplication 之后：那时字体库已经在后台填着，导入跟它同时进行
 #: （`gpulib` 会带进 urllib，也是因此没放在文件顶上）
 UI_MODULES = (
-    "..engine", "..telemetry", ".context", ".controllers", ".hold", ".main_window",
-    ".ocr_flow", ".overlay_bar", ".pet.controller", ".pins", ".startup", ".subtitle", ".theme",
-    ".tray", ".updates",
+    "..engine", "..telemetry", ".context", ".controllers", ".dictation_window", ".hold",
+    ".main_window", ".ocr_flow", ".overlay_bar", ".pet.controller", ".pins", ".startup",
+    ".subtitle", ".theme", ".tray", ".updates",
 )
 
 
@@ -135,6 +138,7 @@ class LcsayQtApp:
         from .board_ctl import BoardController
         from .context import AppContext
         from .controllers import ensure_controllers
+        from .dictation_window import DictationController
         from .hold import HoldToTalk
         from .main_window import MainWindow
         from .ocr_flow import OcrController
@@ -193,6 +197,7 @@ class LcsayQtApp:
         boot.mark("主窗口")
         breathe()
         self.overlay = OverlayDriver(self.ctx, on_open_settings=self.show_settings)
+        self.dictation = DictationController(self.ctx, parent=self.ctx)
         self.speaker_pin = SpeakerPinController(self.ctx, parent=self.ctx)
         self.subtitle = SubtitleController(self.ctx, parent=self.ctx)
         self.subtitle.settings_requested.connect(self.show_speaker_settings)
@@ -297,6 +302,16 @@ class LcsayQtApp:
             self.engine.clear_chatbox()
         elif name == "repeat_bubble":
             self.engine.repeat_last()
+        elif name.startswith("say_phrase"):
+            from .phrase_menu import say_number
+
+            say_number(self.ctx, int(name[-1]))
+        elif name == "subtitle_recall":
+            shown = self.subtitle.recall()
+            if self.ctx.vr is not None:
+                shown = self.ctx.vr.speaker.recall() or shown
+            if not shown:
+                self.ctx.flash(tr("没有可以再看的字幕"))
         elif name == "edit_bubble":
             self.edit_bubble()
         elif name == "quick_input":
@@ -311,24 +326,47 @@ class LcsayQtApp:
             self.soundpad().stop_all()
         elif name == "api_say":
             self._say_text(str(data.get("text") or ""))
+        elif name == "plugin_note":             # 字幕那边自己收；这里是字幕关着时也看得到
+            self.ctx.flash(f"[{data.get('who')}] {data.get('text')}")
         elif name == "plugin_control":
             self._plugin_control(data)
+        elif name == "follow_lang":
+            self._follow_lang(str(data.get("lang") or ""))
+        elif name == "history_recovered":
+            self._history_recovered(data["recovery"])
         elif name == "tts_stop":
             self.engine.tts.stop_speaking()
         elif name == "tts_toggle":
             self._toggle_tts()
+        elif name == "dictation_toggle":
+            self._toggle_dictation()
         elif name == "tts_no_voice":
             self.ctx.flash(tr("系统里没装这个目标语言的语音（Windows 设置 → 时间和语言 → 语音）"))
         elif name == "tts_fallback":
-            self.ctx.flash(tr("在线语音失败，这句改用系统语音：{err}", err=str(data.get("message", ""))))  # noqa: E501
+            why = str(data.get("message", ""))
+            self.ctx.flash(tr("本机小模型读不了，这句改用系统语音：{err}", err=why)
+                           if data.get("engine") == "local"
+                           else tr("在线语音失败，这句改用系统语音：{err}", err=why))
         elif name == "tts_error":
             self.ctx.flash(tr("朗读失败：{err}", err=str(data.get("message", ""))))
         elif name == "hold_key":
             self.hold.set(bool(data.get("down")))
+        elif name == "dictation_stopped":
+            text = tr("{s} 秒没有新的字，已停止录音", s=data.get("seconds", 0))
+            self.ctx.flash(text)
+            self.ctx.bridge.post("overlay_note", {"text": text})
         elif name == "paste":
             self.ctx.flash(tr("已粘贴 {n} 字到前台窗口", n=data.get("chars", 0)))
         elif name in ("error", "info"):
             self.ctx.flash(str(data.get("message", "")))
+
+    def _toggle_dictation(self) -> None:
+        """热键多半是在别的窗口里按的：开还是关，悬浮条上说一声。"""
+        on = not self.ctx.settings.dictation_paste
+        self.dictation.set_paste(on)
+        text = tr("边说边粘贴：已打开") if on else tr("边说边粘贴：已关闭")
+        self.ctx.flash(text)
+        self.ctx.bridge.post("overlay_note", {"text": text})
 
     def _say_text(self, text: str) -> None:
         try:
@@ -348,6 +386,38 @@ class LcsayQtApp:
             self._toggle_tts()
         elif what == "scene" and self.ctx.scenes is not None:
             self.ctx.scenes.switch(str(data.get("id") or ""))
+
+    def _history_recovered(self, done: Recovery) -> None:
+        """会话历史的文件坏过、刚恢复好：说清楚现在有多少，坏的留在哪。"""
+        host = self.ctx.host
+        if host is None:
+            return
+        if done.backed_up:
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(done.backed_up))
+            text = tr("已经用 {when} 的备份恢复，之后的也尽量补回来了，现在一共 {n} 句。",
+                      when=when, n=done.lines)
+        else:
+            text = tr("之前没有备份，从坏文件里读回了 {n} 句。", n=done.lines)
+        text += "\n\n" + tr("坏掉的文件没有删，留在：{path}", path=done.kept)
+        host.when_free(lambda: host.choice(
+            "会话历史的文件损坏过，已经恢复", text, [("知道了", True, "primary")]))
+
+    def _follow_lang(self, lang: str) -> None:
+        """对方换了一种语言说话：把我的气泡也换成那种，悬浮条上说一声。"""
+        s = self.ctx.settings
+        if not s.follow_lang or lang not in LANG_LABELS or lang == s.target_lang:
+            return
+        keys = ["target_lang"]
+        if s.second_lang_enabled and s.second_target_lang == lang:
+            s.second_target_lang = s.target_lang        # 两种都在发：对调一下，别变成两份一样的
+            keys.append("second_target_lang")
+        s.target_lang = lang
+        self.ctx.schedule_save()
+        for key in keys:
+            self.ctx.settings_changed.emit(key)
+        text = tr("对方在说{lang}，气泡改翻成{lang}", lang=tr(LANG_LABELS[lang]))
+        self.ctx.flash(text)
+        self.ctx.bridge.post("overlay_note", {"text": text})
 
     def _toggle_tts(self) -> None:
         """开关同声传译（热键）。放在这一层：同声传译页没打开过也要能用。"""
@@ -497,6 +567,7 @@ class LcsayQtApp:
             self.ctx.local_api.sync()                # 默认关：关着时什么都不开
         if self.ctx.pet is not None:
             self.ctx.pet.sync()
+        self.dictation.start()
         from .controllers import ensure_vr
 
         vr = ensure_vr(self.ctx)
@@ -541,6 +612,7 @@ class LcsayQtApp:
         if self.ctx.vr is not None:
             self.ctx.vr.close()
         self.overlay.close()
+        self.dictation.close()
         self.speaker_pin.close()
         self.subtitle.close()
         self.ocr.close()
@@ -563,9 +635,13 @@ class LcsayQtApp:
 
     def _force_exit(self) -> None:
         """退出收尾卡住了：直接结束进程。"""
+        # 收尾可能就是卡在写盘上：日志另开一个线程写，写不进去也照样结束
+        note = threading.Thread(target=_log_stuck, name="exit-note", daemon=True)
+        note.start()
+        note.join(0.5)
         if self.restarting:
             relaunch()
-        os._exit(0)
+        end_now()
 
     def _on_about_to_quit(self) -> None:
         try:
@@ -576,6 +652,36 @@ class LcsayQtApp:
             self.telemetry.stop()               # 引擎关完再收尾，最后一段用量也算上
         except Exception:                       # noqa: BLE001
             pass
+
+
+def _log_stuck() -> None:
+    main = threading.main_thread()
+    frame = sys._current_frames().get(main.ident or 0)
+    stack = traceback.extract_stack(frame)[-4:] if frame is not None else []
+    log.warning(
+        "退出收尾超过 %.0f 秒，直接结束。主线程停在：%s；还没停下的线程：%s", QUIT_WATCHDOG_S,
+        " → ".join(f"{os.path.basename(s.filename)}:{s.lineno} {s.name}" for s in stack) or "?",
+        "、".join(t.name for t in threading.enumerate() if not t.daemon and t is not main) or "无")
+
+
+def end_now() -> None:
+    """马上结束本进程。
+
+    `os._exit` 会先挨个卸载 DLL，PySide 在那一步要用到已经停掉的 Python 线程，会崩，
+    Windows 还要为此写一份几十 MB 的崩溃转储。直接让系统把进程收走就没有这一步。
+    """
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            kernel32 = ctypes.WinDLL("kernel32")
+            kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+            kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+            kernel32.TerminateProcess(kernel32.GetCurrentProcess(), 0)
+        except Exception:                       # noqa: BLE001 - 不行就走下面那条
+            pass
+    os._exit(0)
 
 
 SCALE_ENV = "QT_SCALE_FACTOR"
@@ -597,6 +703,8 @@ def relaunch(args: list[str] | None = None) -> None:
     """按原来的参数再开一个自己。"""
     args = sys.argv[1:] if args is None else args
     head = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "lcsay"]
+    if is_appimage() and os.environ.get("APPIMAGE"):
+        head = [os.environ["APPIMAGE"]]         # 里面那个程序在挂载点上，我们一退就没了
     env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")     # 单文件版要重新解包
     try:
         subprocess.Popen([*head, *args], env=env, close_fds=True)
@@ -610,6 +718,11 @@ def main(argv: list[str] | None = None) -> int:
     verbose = "-v" in args or "--verbose" in args
     setup_logging("DEBUG" if verbose else "INFO")
     _set_app_id()
+    if sys.platform == "linux":
+        from ..linux.desktop import prefer_x11, use_bundled_input_method
+
+        prefer_x11(os.environ)
+        use_bundled_input_method(os.environ)
     apply_ui_scale(read_ui_scale())
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
@@ -660,6 +773,10 @@ def main(argv: list[str] | None = None) -> int:
         QMessageBox.critical(None, tr("LCSAY 启动失败"), traceback.format_exc())
         return 1
     if "--smoke-ui" in args:                    # 打包冒烟：界面起得来就退
+        from .pictures import missing_formats
+
+        if missing := missing_formats():        # 只记下来：更新前的试跑也走这里，不该因此拦住更新
+            log.warning("读不了这些图片格式：%s", "、".join(missing))
         QTimer.singleShot(SMOKE_UI_MS, shell.quit)
     code = app.exec()
     if instance is not None:

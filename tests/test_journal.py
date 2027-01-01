@@ -39,7 +39,7 @@ def make(tmp_path, **kw):
                       transcribe=lambda x: "切出段", root=tmp_path / "history")
     fake = FakeModels()
     journal._models = fake
-    journal._trim = lambda pcm: pcm
+    journal._span = lambda pcm: (0, len(pcm))
     return journal, settings, events, fake
 
 
@@ -60,6 +60,29 @@ def test_audio_off_by_default_and_mic_never_identified(tmp_path):
     line = journal.line("mic", "我说的", speech())
     assert journal.wait_idle()
     assert journal.store.line(line)["audio"] == "" and fake.analysed == 0
+    journal.close()
+
+
+def test_a_line_is_dated_when_it_was_said(tmp_path, monkeypatch):
+    """等静音、识别用掉的时间不算进去，声音开头的空白也不算。"""
+    from types import SimpleNamespace
+
+    from lcsay import journal as module
+    from lcsay.stream_asr import SAID_AGO_MAX_S, said_ago
+
+    rolling = SimpleNamespace(final_end=10 * RATE, fed=int(11.5 * RATE))
+    assert said_ago(rolling) == 1.5
+    rolling.fed = 900 * RATE
+    assert said_ago(rolling) == SAID_AGO_MAX_S and said_ago(None) == 0.0 == said_ago(object())
+
+    journal, _settings, _events, _fake = make(tmp_path, history_audio=True)
+    monkeypatch.setattr(module.time, "time", lambda: 1000.0)
+    journal._span = lambda pcm: (RATE // 2, len(pcm) - RATE)
+    line = journal.line("speaker", "一", speech(), ago=1.5)
+    assert journal.wait_idle()
+    row = journal.store.line(line)
+    assert row["ts"] == pytest.approx(1000.0 - 1.5 - 3.0 + 0.5)
+    assert row["seconds"] == pytest.approx(1.5) == len(journal.store.load_audio(line)) / RATE
     journal.close()
 
 
@@ -197,13 +220,28 @@ def test_names_from_name_tags_reach_the_history_and_the_subtitle(tmp_path):
     journal.close()
 
 
+def test_the_only_other_person_is_kept_in_the_history(tmp_path):
+    speakers.forget_piles()
+    journal, _settings, events, fake = make(tmp_path, speaker_id_enabled=True)
+    fake.analyse = lambda x, loose=False: Analysis(0.5, "short", None)
+    line = journal.line("speaker", "嗯", speech())
+    journal.tag(line, "Alice", False, {}, "", only=True)  # 没看到牌子亮，太短也认不出声音
+    assert journal.wait_idle()
+    row = journal.store.line(line)
+    assert journal.store.person(row["person"])["name"] == "Alice" and row["how"] == "room"
+    assert [(p["name"], p["how"]) for n, p in events if n == "speaker_label"] == [("Alice", "room")]
+    assert journal.store.prints() == []
+    journal.close()
+
+
 def test_a_name_tag_that_does_not_fit_the_voice_is_taken_back(tmp_path):
     speakers.forget_piles()
     journal, _settings, events, fake = make(tmp_path, speaker_id_enabled=True)
     voice = [np.array([0.0, 1.0], np.float32)]
     fake.analyse = lambda x, loose=False: Analysis(3.0, "", voice[0])
-    first = journal.line("speaker", "我是 Bobby", speech())
-    journal.tag(first, "Bobby", True, {"Bobby": 1.0})
+    for text in ("我是 Bobby", "对，是我"):                      # 对上两次，才算认得他的声音
+        first = journal.line("speaker", text, speech())
+        journal.tag(first, "Bobby", True, {"Bobby": 1.0})
     assert journal.wait_idle()
     assert journal.store.person(journal.store.line(first)["person"])["name"] == "Bobby"
     voice[0] = VEC                                          # 换了个人说，亮着的还是身后的 Bobby

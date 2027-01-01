@@ -1,4 +1,4 @@
-"""全局设置搜索：Ctrl+K 或点标题栏的搜索框，打几个字就跳到那一项。
+"""全局设置搜索：Ctrl+K 或点标题栏的搜索框，打几个字就跳到那一项，或直接执行一个操作。
 
 目录不用手写：打开时把各设置页上现成的控件扫一遍（卡片标题、行标签、开关、按钮），
 所以新加的设置自动搜得到，文字也总是当前界面语言。说明文字、「?」里的话和下拉选项
@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -73,6 +73,8 @@ class Entry:
     path: str                               # 「页面 › 卡片」，显示在右边
     extra: str = ""                         # 只用来匹配的字
     target: QWidget | None = field(default=None, compare=False)
+    #: 有它就是「操作」：选中直接执行，不跳页面
+    run: Callable[[], object] | None = field(default=None, compare=False)
 
 
 def _has_cjk(text: str) -> bool:
@@ -124,13 +126,13 @@ def score(entry: Entry, words: Sequence[str]) -> int:
             total += 6
         else:
             return -1
-    return total * 2 + (0 if entry.target is None else 1)     # 同样对得上时页面排在前
+    return total * 2 + (0 if entry.target is None else 1)     # 同样对得上时页面和操作排在前
 
 
 def search(entries: Iterable[Entry], text: str) -> list[Entry]:
     words = text.casefold().split()
     if not words:
-        return [entry for entry in entries if entry.target is None]
+        return [entry for entry in entries if entry.target is None and entry.run is None]
     ranked = [(score(entry, words), index, entry) for index, entry in enumerate(entries)]
     return [entry for rank, _i, entry in sorted((r for r in ranked if r[0] >= 0),
                                                 key=lambda r: r[:2])][:MAX_HITS]
@@ -182,7 +184,7 @@ def _row_words(row: QWidget, card: QFrame) -> str:
 def scan(page: QWidget, key: str, icon: str, label: str) -> list[Entry]:
     """一页上能搜的条目，按出现的先后。"""
     found: list[Entry] = []
-    seen: set[tuple[str, int]] = set()
+    seen: dict[tuple[str, int], int] = {}       # (名字, 卡片) → 在 found 里第几个
     titles: dict[int, str] = {}
     hints: dict[int, list[str]] = {}
     cards = [w for w in page.findChildren(QFrame) if w.property("role") == "card"]
@@ -196,19 +198,27 @@ def scan(page: QWidget, key: str, icon: str, label: str) -> list[Entry]:
         if titles[id(card)] and titles[id(card)] != label:      # 和页面同名的，页面那条就够了
             found.append(Entry(titles[id(card)], key, icon, label,
                                " ".join(hints[id(card)]), card))
-            seen.add((titles[id(card)], id(card)))
+            seen[(titles[id(card)], id(card))] = len(found) - 1
 
     def add(text: str, widget: QWidget, row: QWidget) -> None:
         text = " ".join(text.split())
         card = _card_of(widget, page)
         if card is None or len(text) < 2 or not any(ch.isalpha() for ch in text):
             return
-        if (text, id(card)) in seen:
-            return
-        seen.add((text, id(card)))
+        at = seen.get((text, id(card)))
+        if at is not None:
+            # 一张卡片里有重名的（本地和阿里云各有一个「识别模型」）：留现在显示着的那个
+            old = found[at].target
+            if old is None or old.isVisibleTo(page) or not row.isVisibleTo(page):
+                return
         title = titles.get(id(card), "")
         path = f"{label} › {title}" if title else label
-        found.append(Entry(text, key, icon, path, _row_words(row, card), row))
+        entry = Entry(text, key, icon, path, _row_words(row, card), row)
+        if at is not None:
+            found[at] = entry
+            return
+        seen[(text, id(card))] = len(found)
+        found.append(entry)
 
     for text_label in page.findChildren(QLabel):
         if text_label.property("rowLabel"):
@@ -313,7 +323,7 @@ class _HitDelegate(QStyledItemDelegate):
         font.setPixelSize(12)
         painter.setFont(font)
         metrics = painter.fontMetrics()
-        path = entry.path if entry.target is not None else ""
+        path = entry.path if entry.path != entry.title else ""
         side = min(metrics.horizontalAdvance(path) + 2, inner.width() // 2) if path else 0
         if side:
             painter.setPen(QColor(t.dim))
@@ -337,6 +347,8 @@ class Finder(QWidget):
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self._entries: list[Entry] = []
+        #: 结果最后再加一条什么（拿同样的字去别处搜）；返回 None 就不加
+        self.last: Callable[[str], Entry | None] = lambda _text: None
         self.box = QFrame(self)
         self.box.setObjectName("Finder")
         column = QVBoxLayout(self.box)
@@ -369,8 +381,8 @@ class Finder(QWidget):
         self.hide()
 
     def open_with(self, entries: list[Entry]) -> None:
-        self.edit.setPlaceholderText(tr("搜索设置和页面"))
-        self.edit.setAccessibleName(tr("搜索设置和页面"))
+        self.edit.setPlaceholderText(tr("搜索设置、页面和操作"))
+        self.edit.setAccessibleName(tr("搜索设置、页面和操作"))
         self._entries = entries
         _warm_pinyin([entry.title for entry in entries])
         self.edit.blockSignals(True)
@@ -391,6 +403,9 @@ class Finder(QWidget):
     def refresh(self) -> None:
         text = self.edit.text()
         hits = search(self._entries, text)
+        more = self.last(text.strip()) if text.strip() else None
+        if more is not None:
+            hits.append(more)
         self.list.clear()
         for entry in hits:
             item = QListWidgetItem(entry.title, self.list)

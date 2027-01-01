@@ -3,7 +3,8 @@
 规则（按顺序执行）：
 1. 先把段落按标点切成小句，逐句翻译，保证每条消息里译文和原文一一对应。
 2. 再贪心地把相邻小句装进同一条消息，直到加下一句会超过 limit。
-3. 若单条小句本身就超长，退化为按逗号、再按固定长度硬切。
+3. 若单条小句本身就超长，分成几页：断在句末、逗号、空格这些地方（见 paging.py），
+   每页放同一段话的译文和原文；两种译文时每页两种都有，这时不带原文。
 
 VRChat chatbox 单条消息上限 144 字符（按 Unicode 码点计），默认 limit=140，
 留出 4 个字符余量。
@@ -14,13 +15,17 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import lru_cache, partial
 
+from . import paging
 from .bubble_layout import ORIGINAL, READINGS
 
 Romanize = Callable[[str], str]
 #: chatbox 最多 9 行。一行能放多宽（半角单位，汉字算 2）是估计值
 MAX_LINES = 9
 LINE_UNITS = 46
+#: 上一页剩的地方少于这么多字，就不把长句的开头塞进去了
+MIN_FILL = 40
 
 # 中文与西文句末/句中标点，按「先切强停顿、再切弱停顿」的顺序使用
 STRONG_BREAKS = "。！？!?；;…\n"
@@ -158,6 +163,8 @@ _OLD_HOLES = {"译文": _ALL_TRANSLATED, "translation": _ALL_TRANSLATED,
 _TOKEN = re.compile(r"\{[a-z_0-9]+(?::[^{}]*)?\}")
 #: 模板里的看板变量（{time} {song} …）现在的值，界面定时喂进来
 _extras: dict[str, str] = {}
+#: 原文在前、译文放在括号里的排法
+_BRACKETED = re.compile(r"\{original\}.*[(（]\{translation1\}")
 _OPENERS = "(（[【「『<《"
 _CLOSERS = ")）]】」』>》"
 _LOOSE = " \t-–—|/·→:：,，、"           # 某一块是空的时，它旁边悬着的连接符号一起去掉
@@ -200,18 +207,6 @@ def set_template(text: object) -> None:
     _template = clean_template(text)
 
 
-def template_overhead() -> int:
-    """模板里除了译文 / 原文之外占多少字（默认排法是 " ()" 三个）。"""
-    if not _template:
-        return 3
-    rest = _template.replace("\\n", NL)
-    for name, value in _extras.items():
-        rest = rest.replace("{" + name + "}", value)
-    for name in HOLES:
-        rest = rest.replace("{" + name + "}", "")
-    return max(0, len(rest))
-
-
 def fill_template(template: str, values: dict[str, str],
                   extras: dict[str, str] | None = None) -> str:
     """把值填进模板。某一块是空的，连它外面的括号和旁边的连接符号一起去掉。"""
@@ -251,11 +246,12 @@ def format_pending(source: str, show_source: bool = True, source_first: bool = F
     """译文还没出来时的原文：照成句气泡的排法摆好，译文的位置先空着。
 
     默认排法是「(原文)」，译文到了变成「译文 (原文)」；自定义模板里写的字和符号照样显示，
-    只有因为译文没到而空着的括号去掉。气泡里本来就不放原文时（`show_source` 关）只给原文。
+    只有因为译文没到而空着的括号去掉。气泡里本来就不放原文时（「只发译文」、模板里没写
+    `{original}`）返回空：原话没有位置可放，气泡等译文出来再换。
     """
     source = strip_tail_period((source or "").strip())
-    if not source or not show_source:
-        return source
+    if not source or not show_source or (_template and "{original}" not in _template):
+        return ""
     if not _template:
         return source if source_first else f"({source})"
     out = _template.replace("\\n", NL)
@@ -279,7 +275,11 @@ def _from_template(translated: str, source: str, roman: str, source_roman: str,
     for reading in (roman, source_roman):
         for name, text in getattr(reading, "named", {}).items():
             values[name] = strip_tail_period(text) if text else ""
-    return fill_template(template, values, extras)
+    out = fill_template(template, values, extras)
+    if first and not source and _BRACKETED.search(template) and out[:1] in "(（" and (
+            out[-1:] in ")）"):
+        out = out[1:-1].strip()                 # 括号是用来和原文隔开的：没有原文就不要了
+    return out
 
 
 def format_pair(translated: str, source: str, show_source: bool = True,
@@ -429,61 +429,49 @@ def cut_at(text: str, room: int) -> str:
     return head
 
 
-def align_split(translated: str, source: str, limit: int = 140, show_source: bool = True,
-                source_first: bool = False):
-    """一对超长的 (译文, 原文) 切页，每页尽量装满 limit。
+def _split_pages(translated: str, source: str, limit: int, fmt: Callable[[str, str], str],
+                 first: int = 0, lines_max: int = MAX_LINES,
+                 ) -> tuple[list[tuple[str, str]], float] | None:
+    """把放不进一条气泡的一句分成几页，每页是同一段话的 (译文, 原文)。
 
-    旧版按 `limit // 2 - 4` 给两边各分一半预算，等于假设译文和原文一样长。
-    中→西是 4:1，结果每页只用掉一半容量：实测 65 + 69 = 134 明明能塞进一条，
-    却翻成了两页（309 字符的译文翻了 6 页，最后一页只剩 4 个字符「ión?」）。
-    现在按两边**实际长度占比**分容量，逐页填满。
-
-    切页顺序是「先原文、再拿剩下的给译文」：原文短、标点密，锚点更可靠；
-    反过来先切译文容易把原文挤成 2~3 个字的碎片。
-
-    页数不预先定死：断在标点上会让每页装不满，按剩下的内容一页页切到完为止，
-    否则最后一页超长，装箱时会被截掉。
+    `fmt` 把一页的译文和原文排成气泡里的字；译文有两种时一行一种，每页上两种都有。
+    `first`：第一页只能放这么多字（前面已经有上一句剩下的内容），0 = 和别的页一样。
+    同时返回断得最别扭的一处有多别扭；怎么分都放不下（模板自己的字就占满了）返回 None。
     """
-    translated = (translated or "").strip()
-    source = (source or "").strip()
-    if len(format_pair(translated, source, show_source, source_first=source_first)) <= limit:
-        return [(translated, source)]
-    if NL in translated:
-        lines = translated.split(NL)
-        if show_source:
-            lines = [source, *lines] if source_first else [*lines, f"({source})"]
-        # 走到这里说明整条排出来超长了；自定义模板的固定字也要给它留地方
-        return _split_lines(lines, max(8, limit - template_overhead()) if _template else limit)
+    if _template and not has_translation(_template):    # 气泡里只有原文：只按它来分
+        translated, source = "", source or translated
+    lines = [line for line in translated.split(NL) if line.strip()] or [""]
 
-    out: list[tuple[str, str]] = []
-    t_left = translated
-    s_left = source if show_source else ""
-    while t_left or s_left:
-        if len(format_pair(t_left, s_left, show_source, source_first=source_first)) <= limit:
-            out.append((t_left, s_left))
-            break
-        s_part = ""
-        room = limit
-        if s_left:
-            # 默认是 " ()" 三个字符。模板固定字比单页上限还多时也得往前切，
-            # 否则两边都切出空串、永远转不出去
-            room = max(8, limit - template_overhead())
-            s_room = room
-            if t_left:
-                share = len(s_left) / (len(t_left) + len(s_left))
-                s_room = max(1, min(room - 8, int(room * share)))
-            s_part = cut_at(s_left, s_room)
-        t_part = cut_at(t_left, room - len(s_part))
-        out.append((t_part, s_part))
-        t_left = t_left[len(t_part):]
-        s_left = s_left[len(s_part):]
-    if not show_source and out:             # 原文不上屏，整段跟着第一页走
-        out[0] = (out[0][0], source)
-    return out
+    def join(piece: list[str]) -> str:
+        if len(piece) == 1:
+            return piece[0]
+        return NL.join(strip_tail_period(line.strip()) for line in piece if line.strip())
+
+    found = paging.plan([*lines, source], lambda page: fmt(join(page[:-1]), page[-1]),
+                        partial(_fits, lines=lines_max), limit, first)
+    if found is None:
+        return None
+    pages, rough = found
+    return [(join(page[:-1]), page[-1]) for page in pages], rough
+
+
+def align_split(translated: str, source: str, limit: int = 140, show_source: bool = True,
+                source_first: bool = False) -> list[tuple[str, str]]:
+    """一对 (译文, 原文) 分成几页；放得下就是一页。原文不上屏时整段跟着第一页走。"""
+    translated, source = (translated or "").strip(), (source or "").strip()
+
+    def fmt(t: str, s: str) -> str:
+        return format_pair(t, s, show_source, source_first=source_first)
+
+    if _fits(fmt(translated, source), limit):
+        return [(translated, source)]
+    found = _split_pages(translated, source if show_source else "", limit, fmt)
+    pages = found[0] if found else _split_lines(fmt(translated, source).split(NL), limit)
+    return pages if show_source else [(pages[0][0], source), *pages[1:]]
 
 
 def _split_lines(lines: list[str], limit: int) -> list[tuple[str, str]]:
-    """双语超长时按行装页：一种语言不和另一种挤在半行里。"""
+    """排好的几行按字数装页：正常的分法都放不下时（模板自己的字太多）才用。"""
     pages: list[str] = []
     buf = ""
     for line in lines:
@@ -502,54 +490,8 @@ def _split_lines(lines: list[str], limit: int) -> list[tuple[str, str]]:
     return [(page, "") for page in pages]
 
 
-def _cut_phrase(text: str, room: int) -> str:
-    """拼音页的断点：只认后半段里的标点或空格，免得切出两三个字的碎页。"""
-    if len(text) <= room:
-        return text
-    for i in range(room - 1, room // 2 - 1, -1):
-        if text[i] in STRONG_BREAKS or text[i] in WEAK_BREAKS or text[i] == " ":
-            return text[:i + 1]
-    return text[:room]
-
-
-def _fits(block: str, limit: int) -> bool:
-    return len(block) <= limit and line_count(block) <= MAX_LINES
-
-
-def _split_annotated(translated: str, source: str, limit: int, show_source: bool,
-                     fmt: Callable[[str, str], str]) -> list[tuple[str, str]]:
-    """带注音的分页：每页的译文、原文和它们的注音放在一起。"""
-    out: list[tuple[str, str]] = []
-    t_left = translated
-    s_left = source if show_source else ""
-    while t_left or s_left:
-        if _fits(fmt(t_left, s_left), limit):
-            out.append((t_left, s_left))
-            break
-        room = min(len(t_left), limit)
-        t_part = s_part = ""
-        while room > 0:
-            t_part = _cut_phrase(t_left, room)
-            want = -(-len(s_left) * len(t_part) // len(t_left))
-            s_part = cut_at(s_left, want)
-            if _fits(fmt(t_part, s_part), limit):
-                break
-            room = len(t_part) - 1
-        if room <= 0:                          # 只剩原文，或原文长得连一个字都配不下
-            t_part = t_left[:1]
-            s_room = min(len(s_left), limit)
-            s_part = cut_at(s_left, s_room)
-            while s_part and not _fits(fmt(t_part, s_part), limit):
-                s_room = len(s_part) - 1
-                s_part = cut_at(s_left, s_room)
-            if not t_part and not s_part:      # 怎么排都放不下：也要往前走，超出部分发送时截掉
-                s_part = cut_at(s_left, limit)
-        out.append((t_part, s_part))
-        t_left = t_left[len(t_part):]
-        s_left = s_left[len(s_part):]
-    if not show_source and out:
-        out[0] = (out[0][0], source)
-    return out
+def _fits(block: str, limit: int, lines: int = MAX_LINES) -> bool:
+    return len(block) <= limit and line_count(block) <= lines
 
 
 def cap_pages(messages: list[Message], max_pages: int, limit: int = 140) -> list[Message]:
@@ -578,11 +520,12 @@ def rest_head(text: str, room: int) -> str:
 
 def build_messages(pairs, limit: int = 140, show_source: bool = True, separator: str = NL,
                    romanize: Romanize | None = None, source_first: bool = False,
-                   source_romanize: Romanize | None = None):
+                   source_romanize: Romanize | None = None, lines: int = MAX_LINES):
     """把 (译文, 原文) 序列装箱成若干条消息。
 
     贪心策略：能合并就合并，合并后超过 limit 就开新消息。译文与原文永不拆散。
     `separator` 是**句与句之间**放什么：默认换行（chatbox 里三句话分三行最清楚）。
+    `lines`：最多占几行（上面还要放看板时少于 9 行）。
     """
     separator = resolve_separator(separator)
     messages: list[Message] = []
@@ -597,6 +540,15 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
         current = Message(text="")
         current_pairs = []
 
+    def reopen() -> None:
+        """长句翻到最后一页还有空：下一句接着往这一页里放，和没翻过页的气泡一样。"""
+        nonlocal current, current_pairs
+        last = messages.pop()
+        current, current_pairs = Message(text=last.text), list(last.pairs)
+
+    # 分页时同一段字要反复试排，读音查一次就够
+    romanize = lru_cache(maxsize=None)(romanize) if romanize else None
+    source_romanize = lru_cache(maxsize=None)(source_romanize) if source_romanize else None
     for translated, source in pairs:
         translated = (translated or "").strip()
         source = (source or "").strip()
@@ -612,46 +564,47 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
                 t, s, show_source, _annotate(t) if _annotate and t else "", source_first,
                 source_romanize(s) if source_romanize and s and show_source else "")
 
-        # 分开放两种译文、或两种译文带读音时，按字数切会分错语言：先排好整条，再按行装页
-        if NL in translated:
-            whole = fmt(translated, source)
-            if not _fits(whole, limit):
-                flush()
-                for page, _ in _split_lines(whole.split(NL), limit):
-                    messages.append(Message(text=strip_tail_period(page),
-                                            pairs=[(translated, source)]))
-                continue
-
-        # 单条本身就超长：按片对齐切开，每片各带自己的原文
+        two = NL in translated and (not _template or "{translation2}" in _template)
+        candidate_text = fmt(translated, source)
+        if two and source and not _fits(candidate_text, limit, lines):
+            # 两种译文加上我的原话一页放不下：原话对方看不懂，不带了
+            source = ""
+            candidate_text = fmt(translated, source)
         annotated = bool((annotate and translated and annotate(translated))
                          or (source_romanize and source and show_source
                              and source_romanize(source)))
-        if annotated:
-            aligned = _split_annotated(translated, source, limit, show_source, fmt)
-        else:
-            aligned = align_split(translated, source, limit, show_source, source_first)
-        if len(aligned) > 1:
+        if not _fits(candidate_text, limit, lines):
+            shown = source if show_source else ""
+            split = _split_pages(translated, shown, limit, fmt, lines_max=lines)
+            if split is None:
+                flush()
+                for page, _ in _split_lines(candidate_text.split(NL), limit):
+                    messages.append(Message(text=strip_tail_period(page), pairs=[(page, "")]))
+                reopen()
+                continue
+            aligned, rough = split
+            # 反正要翻页：先把前面那条剩下的地方填满，再接着往后翻（填进去的那一截断得更别扭就算了）
+            glue = NL if annotated or NL in current.text else separator
+            room = limit - len(current.text) - len(glue)
+            if current.text and not two and room >= MIN_FILL:
+                filled = _split_pages(translated, shown, limit, fmt, room, lines)
+                merged = f"{current.text}{glue}{fmt(*filled[0][0])}" if filled else ""
+                if filled and filled[1] <= rough and _fits(merged, limit, lines):
+                    current.text = merged
+                    current_pairs = [*current_pairs, filled[0][0]]
+                    aligned = filled[0][1:]
             flush()
             for t, s in aligned:
-                text = fmt(t, s)[:limit]
-                messages.append(Message(text=strip_tail_period(text), pairs=[(t, s)]))
-            continue
-
-        candidate_text = fmt(translated, source)
-        if len(candidate_text) > limit and aligned:
-            # 按行装页认为一页放得下（双语两行、原文在前加括号时排出来会更长）：
-            # 就发装好的那一页，别把整条硬截掉尾巴
-            candidate_text = fmt(*aligned[0])
-        if len(candidate_text) > limit:  # 兜底：任何情况下都不得超出上限
-            flush()
-            messages.append(Message(text=candidate_text[:limit], pairs=[(translated, source)]))
+                messages.append(Message(text=strip_tail_period(fmt(t, s).strip()),
+                                        pairs=[(t, s)]))
+            reopen()
             continue
 
         # 三行块之间只能换行，否则下一句会接在上一句原文的尾巴上
         glue = NL if annotated or NL in candidate_text or NL in current.text else separator
         merged = ((current.text + glue + candidate_text).strip()
                   if current.text else candidate_text)
-        if not _fits(merged, limit):
+        if not _fits(merged, limit, lines):
             flush()
             current.text = candidate_text
             current_pairs = [(translated, source)]
@@ -673,6 +626,7 @@ def merge_bubble(
     romanize: Romanize | None = None,
     source_first: bool = False,
     source_romanize: Romanize | None = None,
+    lines: int = MAX_LINES,
 ):
     """把新句子接在「屏幕上那条」后面，判它接不接得上。
 
@@ -688,6 +642,7 @@ def merge_bubble(
     merged = list(prev_pairs) + fresh
     if len(build_messages(merged, limit=limit, show_source=show_source,
                           separator=separator, romanize=romanize,
-                          source_first=source_first, source_romanize=source_romanize)) != 1:
+                          source_first=source_first, source_romanize=source_romanize,
+                          lines=lines)) != 1:
         return fresh, False
     return merged, True

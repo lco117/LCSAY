@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 
 from PySide6.QtCore import QPoint, Qt, Slot
@@ -37,15 +38,21 @@ GATE_TIP = (
 )
 LANG_TIP = "左边是对方说的语言，选「自动」时由识别模型判断；右边是要翻成的语言，通常和麦克风那边相反。"  # noqa: E501
 PARTIAL_TIP = "没说完的话也会先送去翻译，翻译请求会变多。用按量收费的翻译接口时，在意费用可以关掉。"
+SAME_TIP = (
+    "识别出来的话已经是上面选的目标语言时，不再送去翻译，原话直接显示。",
+    "关着时，中文也会再「翻译」成中文，改几个字还要多等一会儿。拿不准是什么语言、或者一句里混着外语时，照常翻译。「屏幕翻译」和 VR 里框选的文字也按这个开关。",  # noqa: E501
+)
+DODGE_TIP = ("字幕挡住 VRChat 的打字框、菜单或别的窗口时，把鼠标移过去就能看见后面的东西，也点得到；移开或停几秒就恢复。",  # noqa: E501
+             "只在锁定位置时有用。在游戏里转视角时不会变淡，VR 里没有。")
 WINDOW_TIP = "独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。"  # noqa: E501
-FOLLOW_TIP = "对方说话时字幕随声音左右移动，说完停在原处；分不出前后，背后的声音也在中间。多人同时说话时按最响的那个。鼠标放到字幕上，工具条里也有这个开关。"  # noqa: E501
+FOLLOW_TIP = "一句话开口时声音在哪边，字幕就出现在哪边，之后不再挪动；下一句方向差不多就还在老地方，真的换了方向才换。分不出前后，背后的声音也在中间。多人同时说话时按最响的那个。鼠标放到字幕上，工具条里也有这个开关。"  # noqa: E501
 FAR_TIP = "声音比这个数还小，就当成离得远：开着上面的开关时不识别，VR 字幕的方位箭头会加括号。数值越接近 0，被当成远的声音越多。"  # noqa: E501
 TURN_TIP = (
     "停顿时先判断对方说完没有，没说完就继续等，最多等到下面设的时间。",
     "第一次用扬声器通道时自动下载一个约 8 MB 的模型，在本机运行。只在用本机识别、并且开着「实时字幕」时生效，Edge 在线识别用不上。判断不总是对的：说完了却被当成没说完时，这一句要等满「最多等多久」才定稿；这段时间里别人接话，两个人的话可能并成一句。嘈杂的房间里准确率会下降，觉得变慢就把时间调短，或者关掉。",  # noqa: E501
 )
 OVERLAP_TIP = (
-    "有人插话、抢话时，提醒你这一句混了别人的话。",
+    "有人插话、抢话时，提醒你这一句混了别人的话。只是在旁边应了一两声（「哦哦」「嗯嗯」）的不算。",
     "用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。",  # noqa: E501
 )
 SPLIT_TIP = (
@@ -54,9 +61,14 @@ SPLIT_TIP = (
 )
 NAMES_TIP = (
     "VRChat 会点亮正在说话的人的名牌边框。对方说话时隔一会儿看一眼 VRChat 窗口，读出亮着的名牌，和 VRChat 日志里的房间名单对上了才标，拿不准就不标。只听 VLC、PotPlayer 这类播放器时看的是播放器的窗口，只听别的程序时不看。第一次打开时自动下载约 30 MB 的图像识别模型（和「屏幕翻译」共用），还要开着房间名单；VRChat 窗口可以被别的窗口挡住，但不能最小化。截图不保存、不上传。",  # noqa: E501
-    "同时开着「说话人识别」会更准：认得的声音以声音为准，说话的人名牌不在画面里时，不会标成站在后面的别人；名牌和声音对不上就不标。",
+    "同时开着「说话人识别」会更准。画面里只亮着一块名牌时，以名牌为准，除非这个声音已经多次对上过另一个人；亮着好几块时，认得的声音以声音为准，对不上就不标。",
+    "房间里只有你和另一个人时，听到的直接标成对方，不用看清名牌（「监听来源」要选只听 VRChat）。",
+    "认错了会自己改：同一个声音后来多次对上另一个名字，声纹和标错的句子就改归那个人。你手动标的不会被改；手动标一句，混进别人名下的同一个声音也会一起改过来。",
 )
+NAMED_TIP = "关着时，没见过的声音攒够几句就编成「声音 1」「声音 2」。打开后不再编号，以前攒下的没名字的声音也不拿来比；看到名牌、认出是谁，才记下这个声音并绑上名字。你自己起过名字的照常认。一直看不到名牌的人就没有名字。要同时开着「说话人识别」。"  # noqa: E501
 EVERY_TIP = "调短：短句不容易漏标，但更占 CPU；游戏卡就调长。认出的名字会记进会话历史；开着说话人识别时，同一个声音最近几句多半都对上同一个名字（至少两句），这个声音以后就用这个名字。"  # noqa: E501
+
+SIZE_TIP = "离得远的人名牌小，字多半读不清，还容易把远处的人标成在说话。调大：只认更近的人；调到 0：多小都看。在 VRChat 里改过名牌大小的话，跟着调一下。"  # noqa: E501
 
 
 class _SourceCombo(Combo):
@@ -131,7 +143,8 @@ class SpeakerPage(Page):
         refresh = QPushButton(tr("刷新"), card)
         refresh.setProperty("kind", "ghost")
         refresh.clicked.connect(self.refresh_speaker_devices)
-        device_row = hbox(self.speaker_device_combo, refresh, ToneButton(self.ctx, card))
+        self.tone_btn = ToneButton(self.ctx, card)
+        device_row = hbox(self.speaker_device_combo, refresh, self.tone_btn)
         device_row.setStretch(0, 1)
         self.source_combo = None
         if audio_process.supported():
@@ -172,6 +185,7 @@ class SpeakerPage(Page):
         form.add_row("源语言 → 目标语言", hbox(source, QLabel("→"), target, -1), tip=LANG_TIP)
         form.check("speaker_partial_translate", "边听边翻：对方话没说完先出译文",
                    on_change=lambda _on: self.speaker.restart(), tip=PARTIAL_TIP)
+        form.check("skip_same_lang", "本来就是目标语言的话不翻译，直接显示原话", tip=SAME_TIP)
 
     # ---------- 音量阈值 ----------
     def _show_gate_db(self, db: int) -> None:
@@ -232,7 +246,8 @@ class SpeakerPage(Page):
             action.setChecked(exe.lower() in chosen)
             boxes.append((exe, action))
         if not boxes:
-            menu.addAction(tr("现在没有开着窗口的程序")).setEnabled(False)
+            menu.addAction(tr("现在没有在出声的程序") if sys.platform == "linux"
+                           else tr("现在没有开着窗口的程序")).setEnabled(False)
 
         def apply() -> None:
             picked = audio_process.join_apps(exe for exe, action in boxes if action.isChecked())
@@ -260,7 +275,7 @@ class SpeakerPage(Page):
             self.ctx.speaker.restart()
 
     def _on_setting(self, key: str) -> None:
-        if key == "speaker_view":
+        if key in ("speaker_view", "subtitle_locked"):
             self._show_view_rows()
         if key == "speaker_preview":
             self._show_preview_button()
@@ -276,7 +291,7 @@ class SpeakerPage(Page):
         card, form = self._card("断句")
         form.check("speaker_use_vad", "按人声断句（多人说话、有背景音乐时更准）")
         form.spin("speaker_vad_silence_ms", "句界静音", 200, 2000, 50, unit="ms",
-                  tip="对方停顿超过这么久才算一句说完；话说到一半被切开就调大一点。")
+                  tip="对方停顿超过这么久才算一句说完；话说到一半被切开就调大一点。语音识别用「OpenAI 兼容接口」时至少按 500 毫秒算，免得切得太碎、多花钱；接口在自己电脑或局域网里的不受影响。")  # noqa: E501
         form.check("speaker_turn_end", "听语气判断说完了没有（停下来想词时不切开）",
                    on_change=lambda on: self._turn_end_switched(bool(on)), tip=TURN_TIP)
         start = card.grid.count()
@@ -326,6 +341,10 @@ class SpeakerPage(Page):
         form.check("subtitle_locked", "锁定位置（锁定后鼠标点不到字幕；关掉就能拖）",
                    on_change=lambda _v: self.ctx.settings_changed.emit("subtitle_locked"))
         self.subtitle_rows = form.widgets_since(start)
+        start = card.grid.count()
+        form.check("subtitle_dodge", "鼠标指到字幕上时，字幕变淡", tip=DODGE_TIP,
+                   on_change=lambda _v: self.ctx.settings_changed.emit("subtitle_dodge"))
+        self.dodge_rows = form.widgets_since(start)
         form.check("speaker_show_mic", "把我说的话也显示进来（麦克风识别的结果）",
                    on_change=lambda _on: self.ctx.settings_changed.emit("speaker_show_mic"))
 
@@ -359,7 +378,7 @@ class SpeakerPage(Page):
     def _build_place(self) -> None:
         card, form = self._card("声音方位与远近")
         self.place_form = form
-        form.check("spatial_mark", "字幕跟着声音方位走（左边的人说话，字幕就在屏幕左边）",
+        form.check("spatial_mark", "字幕出现在说话的人那一边（左边的人说话，字幕就在屏幕左边）",
                    on_change=lambda _on: self.ctx.settings_changed.emit("spatial_mark"),
                    tip=FOLLOW_TIP)
         form.check("spatial_arrow", "VR 字幕前面用箭头标出声音在哪边",
@@ -397,6 +416,9 @@ class SpeakerPage(Page):
         start = card.grid.count()
         form.spin("spatial_name_every_s", "隔多久看一次名牌", 0.2, 3.0, 0.1, unit="秒",
                   tip=EVERY_TIP)
+        form.spin("spatial_name_min_pct", "名牌至少占画面高度", 0.0, 20.0, 0.5, unit="%",
+                  tip=SIZE_TIP)
+        form.check("speaker_named_only", "看到名牌的人才建新声纹，没名字的声音不标", tip=NAMED_TIP)
         self.name_rows = form.widgets_since(start)
         self._show_name_rows()
 
@@ -422,6 +444,8 @@ class SpeakerPage(Page):
         subtitle = self.ctx.settings.speaker_view == "subtitle"
         for widget in self.subtitle_rows:
             widget.setVisible(subtitle)
+        for widget in self.dodge_rows:
+            widget.setVisible(subtitle and self.ctx.settings.subtitle_locked)
         self.look_card.setVisible(not subtitle)
         self._show_preview_button()
 

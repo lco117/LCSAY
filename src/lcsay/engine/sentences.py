@@ -6,6 +6,7 @@ import time
 
 import numpy as np
 
+from ..asr import on_channel
 from ..asr_queue import AsrQueue
 from ..chunking import split_for_translation
 from ._base import EngineBase
@@ -51,8 +52,14 @@ class SentenceMixin(EngineBase):
                           "infer_ms": infer_ms})
         sentences = split_for_translation(text)
         per_sentence = infer_ms / max(1, len(sentences))
-        extra = self._record(channel, text, getattr(job, "pcm", None))
+        extra = self._record(channel, text, getattr(job, "pcm", None),
+                             time.time() - float(getattr(job, "at", 0.0) or time.time()))
         line = extra.get("meta", {}).get("line", 0)
+        spoken_lang = getattr(result, "language", None)
+        if channel != "mic" and isinstance(spoken_lang, str) and spoken_lang:
+            extra = {"meta": dict(extra.get("meta") or {}, heard=spoken_lang)}
+        if channel == "speaker":
+            self.follow_language(text, spoken_lang if isinstance(spoken_lang, str) else "")
         heard = getattr(job, "meta", None) or {}        # 切句时收好的方位和名牌
         for sentence in sentences:
             if channel == "speaker":
@@ -60,9 +67,12 @@ class SentenceMixin(EngineBase):
                 self._emit_final_spatial(heard.get("spot"), line, sentence)
             self.feed_sentence(sentence, per_sentence, channel=channel, **extra)
         if channel == "speaker" and sentences:
-            self.mark_overlap(sentences[0], getattr(job, "pcm", None), line)
-            if heard.get("tags") is not None and self.settings().spatial_read_name:
-                self._names.finish(line, text if line else sentences[0], sentence=heard["tags"])
+            only = heard.get("only", "")
+            if not only:
+                self.mark_overlap(sentences[0], getattr(job, "pcm", None), line)
+            if heard.get("tags") is not None and (self.settings().spatial_read_name or only):
+                self._names.finish(line, text if line else sentences[0], sentence=heard["tags"],
+                                   only=only)
 
     def _drain_asr_queue(self, timeout: float = 10.0) -> None:
         """等共享队列把手上和排队的都做完（收尾用）。"""
@@ -98,15 +108,17 @@ class SentenceMixin(EngineBase):
                           "infer_ms": round(result.infer_seconds * 1000)})
         sentences = split_for_translation(text)
         per_sentence = (result.infer_seconds * 1000 / max(1, len(sentences)))
-        extra = self._record("mic", text, trimmed)
+        extra = self._record("mic", text, trimmed, result.infer_seconds)
         for sentence in sentences:
             self.feed_sentence(sentence, per_sentence, **extra)
 
-    def _record(self, channel: str, text: str, audio: np.ndarray | None) -> dict:
-        """把一句记进会话历史。返回要随 `feed_sentence` 带上的参数（没记就是空的）。"""
+    def _record(self, channel: str, text: str, audio: np.ndarray | None,
+                ago: float = 0.0) -> dict:
+        """把一句记进会话历史。返回要随 `feed_sentence` 带上的参数（没记就是空的）。
+        `ago`：这句是几秒前说完的（等静音、识别花的时间），历史里记的是真正说话的时刻。"""
         if channel not in ("mic", "speaker"):
             return {}
-        line = self.journal.line(channel, text, audio)
+        line = self.journal.line(channel, text, audio, ago)
         return {} if line is None else {"meta": {"line": line}}
 
     def _redecode(self, pcm: np.ndarray) -> str:
@@ -115,6 +127,7 @@ class SentenceMixin(EngineBase):
             asr = self.asr
             if asr is None:
                 return ""
+            asr = on_channel(asr, "speaker")
             probe = getattr(asr, "try_transcribe", None)
             try:
                 result = probe(pcm) if callable(probe) else asr.transcribe(pcm)
@@ -135,11 +148,13 @@ class SentenceMixin(EngineBase):
             self._dictation.follow(stable)
 
     def feed_sentence(self, sentence: str, stt_ms: float | None = None,
-                      channel: str = "mic", meta: dict | None = None) -> None:
+                      channel: str = "mic", meta: dict | None = None,
+                      more: bool = False) -> None:
         """一句原文进翻译队列（字幕定稿与整段兜底都走这里）。
 
         stt_ms 会跟着这句一路走到发布回调，界面上作为「STT」列显示。
         meta 是额外要跟着这句走到出口的字段（例如图像识别的本次令牌 token）。
+        more：说得太长从中间切开的前半截，后半截马上接着来。
         """
         sentence = (sentence or "").strip()
         if not sentence:
@@ -150,7 +165,7 @@ class SentenceMixin(EngineBase):
             self._typing(True)
             if not (meta or {}).get("typed"):
                 if self.settings().dictation_paste:
-                    self._dictation.put(sentence)
+                    self._dictation.put(sentence, more)
                 else:
                     self._dictation.forget()    # 说到一半关掉的：贴了半句也不用再接着贴
         else:

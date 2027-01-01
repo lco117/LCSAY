@@ -71,6 +71,8 @@ if ($LASTEXITCODE -ne 0) { throw "PyInstaller 构建失败" }
 
 $exe = Join-Path $root "dist\LCSAY\LCSAY.exe"
 if (-not (Test-Path $exe)) { throw "找不到 $exe" }
+$ttsDll = Join-Path $root "dist\LCSAY\_internal\lcsay\assets\chibi_tts_ffi.dll"
+if (-not (Test-Path $ttsDll)) { throw "产物里没有 $ttsDll" }
 
 Write-Host ""
 Write-Host "构建完成：$exe" -ForegroundColor Green

@@ -16,7 +16,7 @@ import time
 from . import __version__
 from .i18n import set_language, tr
 from .logsetup import setup_logging
-from .paths import is_onefile
+from .paths import is_appimage, is_onefile
 from .settings import LANG_LABELS, Settings
 from .translator import cli_backend_names
 
@@ -206,7 +206,7 @@ def _cmd_self_test(args) -> int:
        else f"  [--] {ssl.OPENSSL_VERSION}：低于 3.5，TLS 不带后量子密钥交换")
 
     for module in ("numpy", "onnxruntime", "sounddevice", "httpx", "pythonosc", "opencc",
-                   "pypinyin"):
+                   "pypinyin", "soundfile"):
         try:
             __import__(module)
             _p(f"  [ok] 依赖 {module}")
@@ -330,6 +330,10 @@ def _cmd_update(args) -> int:
 
     if is_onefile():
         _p("单文件版没法原地替换自己，请到下载页下载新的 exe：")
+        _p(info.html_url)
+        return 1
+    if is_appimage():
+        _p("Linux 版还不能自动更新，请到下载页看有没有新的 AppImage：")
         _p(info.html_url)
         return 1
     if not updater.can_auto_install(info):

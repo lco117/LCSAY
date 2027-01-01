@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -36,6 +37,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .audio import TARGET_SR, StreamResampler
+from .i18n import tr
 
 log = logging.getLogger("audio_loop")
 
@@ -60,6 +62,24 @@ class LoopDevice:
     samplerate: int
     is_loopback: bool = False
     hostapi: str = ""
+    source: str = ""            # Linux：录它要打开的源的名字，非空就走 pactl / parec
+
+
+def _on_pulse() -> bool:
+    """Linux 上走 PulseAudio / PipeWire，见 `linux/pulse.py`。"""
+    if sys.platform != "linux":
+        return False
+    from .linux import pulse
+
+    return pulse.available()
+
+
+def _pulse_devices() -> tuple[str, list[LoopDevice]]:
+    from .linux import pulse
+
+    name, sinks = pulse.sinks()
+    return name, [LoopDevice(index, sink.label, pulse.CHANNELS, pulse.RATE, True, "PulseAudio",
+                             sink.monitor) for index, sink in enumerate(sinks)]
 
 
 def _looks_like_mix(name: str) -> bool:
@@ -164,6 +184,8 @@ def _loopbacks(pa) -> list[LoopDevice]:
 
 def list_loopback_devices() -> list[LoopDevice]:
     """PyAudioWPatch 的真回环设备（WASAPI 默认输出的 loopback）。"""
+    if _on_pulse():
+        return _pulse_devices()[1]
     pa_mod = _pyaudio()
     if pa_mod is None:
         return []
@@ -234,6 +256,8 @@ def _sd_default_name() -> str:
 
 def default_output_name() -> str:
     """当前默认播放设备的名字。优先问 PyAudio 的 WASAPI，退回 sounddevice。"""
+    if _on_pulse():
+        return _pulse_devices()[0]
     pa_mod = _pyaudio()
     if pa_mod is not None:
         try:
@@ -251,6 +275,8 @@ def scan_devices() -> tuple[str, list[LoopDevice]]:
 
     仍要几百毫秒，别在界面线程里调。
     """
+    if _on_pulse():
+        return _pulse_devices()
     name, loops = "", []
     pa_mod = _pyaudio()
     if pa_mod is not None:
@@ -264,6 +290,9 @@ def scan_devices() -> tuple[str, list[LoopDevice]]:
 
 def find_device(preferred: str = "") -> tuple[LoopDevice | None, str]:
     """挑一条能用的设备。返回 (设备, 后端标签)，标签用于界面显示与日志。"""
+    if _on_pulse():
+        name, sinks = _pulse_devices()
+        return pick_device(sinks, name, preferred), "pulse"
     loops = list_loopback_devices()
     if loops:
         dev = pick_device(loops, default_output_name(), preferred)
@@ -283,6 +312,10 @@ def default_output_id() -> str:
     不能靠 PortAudio 发现切换：它只在初始化时扫一遍设备，采集流开着的时候
     新建的 PyAudio 实例看到的还是旧列表。
     """
+    if _on_pulse():
+        from .linux import pulse
+
+        return pulse.default_sink()
     if os.name != "nt":
         return ""
     try:
@@ -371,6 +404,10 @@ class SilenceFiller:
 
 # ---------- 采集流 ----------
 
+def _backend_of(device: LoopDevice) -> str:
+    return "pulse" if device.source else "wasapi" if device.is_loopback else "mix"
+
+
 class LoopbackStream:
     """扬声器通道 → 16 kHz 单声道 float32，契约同 `audio.MicStream`。
 
@@ -388,17 +425,19 @@ class LoopbackStream:
 
         dev: LoopDevice | None = None
         if isinstance(device, LoopDevice):
-            dev, self.backend = device, ("wasapi" if device.is_loopback else "mix")
+            dev, self.backend = device, _backend_of(device)
         else:
             index = int(device) if isinstance(device, int) else -1
             if index >= 0:
                 for cand in list_loopback_devices() + list_mix_devices():
                     if cand.index == index:
                         dev = cand
-                        self.backend = "wasapi" if cand.is_loopback else "mix"
+                        self.backend = _backend_of(cand)
                         break
             if dev is None:
                 dev, self.backend = find_device(preferred_name)
+        if dev is None and sys.platform == "linux":
+            raise RuntimeError(tr("找不到播放设备。要用系统里的 pactl 和 parec，没有就装 pulseaudio-utils（Arch 上是 libpulse）"))  # noqa: E501
         if dev is None:
             raise RuntimeError("找不到可用的扬声器设备（未安装 PyAudioWPatch，也没有立体声混音）")
 
@@ -413,6 +452,7 @@ class LoopbackStream:
                                      self.target_sr)
         self._closing = threading.Event()
         self._filler_thread: threading.Thread | None = None
+        self._pulse_thread: threading.Thread | None = None
         #: 下混之前量一遍左右声道（空间音频用）；由引擎在 start() 前挂上，没挂就不量
         self.spatial = None
         #: 另存一份左右声道（按方向分人用），见 voice_split.StereoTap；没挂就不存
@@ -420,7 +460,7 @@ class LoopbackStream:
 
         if self.backend == "wasapi":
             self._open_wasapi()
-        else:
+        elif self.backend == "mix":
             self._open_sounddevice()
 
     # -- 真回环 --
@@ -450,6 +490,25 @@ class LoopbackStream:
         except Exception as exc:            # 回调里绝不能抛：抛一次流就断  # noqa: BLE001
             self.error = str(exc)
         return (None, pa_mod.paContinue if pa_mod else 0)
+
+    # -- Linux --
+    def _run_pulse(self) -> None:
+        """录音线程：设备拔了、声音服务重启时每秒重试一次。"""
+        from .linux import pulse
+
+        while not self._closing.is_set():
+            try:
+                pulse.record(self.device.source, self._pulse_packet, self._closing)
+            except Exception as exc:  # noqa: BLE001
+                if str(exc) != self.error:
+                    log.warning("录 %s 断了：%s", self.device.name, exc)
+                self.error = str(exc)
+            self._closing.wait(1.0)
+
+    def _pulse_packet(self, raw: np.ndarray) -> None:
+        self.error = ""
+        self._measure(raw)
+        self._emit(downmix(raw, self.channels))
 
     # -- 混音设备退路 --
     def _open_sounddevice(self) -> None:
@@ -500,9 +559,14 @@ class LoopbackStream:
                 self.error = str(exc)
 
     def start(self) -> None:
-        if self.backend == "wasapi":
-            self._stream.start_stream()
+        if self.backend in ("wasapi", "pulse"):
             self._closing.clear()
+            if self.backend == "wasapi":
+                self._stream.start_stream()
+            else:
+                self._pulse_thread = threading.Thread(
+                    target=self._run_pulse, name="pulse-loopback", daemon=True)
+                self._pulse_thread.start()
             self._filler_thread = threading.Thread(
                 target=self._fill_silence, name="loopback-silence", daemon=True)
             self._filler_thread.start()
@@ -514,6 +578,10 @@ class LoopbackStream:
         if self._filler_thread is not None:
             self._filler_thread.join(timeout=1.0)
             self._filler_thread = None
+        if self._pulse_thread is not None:
+            self._pulse_thread.join(timeout=4.0)
+            self._pulse_thread = None
+            return
         try:
             if self.backend == "wasapi":
                 self._stream.stop_stream()

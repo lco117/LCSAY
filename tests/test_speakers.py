@@ -10,7 +10,7 @@ import pytest
 from lcsay import speakers
 from lcsay.history_store import RATE, HistoryStore
 from lcsay.speakers import NEW_PERSON, SpeakerBook, encode_vec
-from lcsay.voiceprint import STATUS_MULTI, Analysis, runs
+from lcsay.voiceprint import STATUS_MULTI, STATUS_SHORT, Analysis, runs
 
 
 def vec(degrees: float) -> np.ndarray:
@@ -190,6 +190,18 @@ def _hear(book, sid, vec, text="话"):
     return line
 
 
+CLIP = np.full(3 * 16000, .1, np.float32)
+
+
+def _know(book, sid, name, voice, times=2):
+    """同一个声音、几句都对上他的名牌：样本才收得进来。返回这几句。"""
+    lines = []
+    for _ in range(times):
+        lines.append(_hear(book, sid, voice))
+        book.tag(lines[-1], name, True, CLIP, {name})
+    return lines
+
+
 def test_a_name_tag_alone_is_kept_in_the_history(tmp_path):
     book, store, sid = _tag_book(tmp_path)
     first, second = (store.add_line(sid, "speaker", text) for text in ("嗯", "好"))
@@ -215,16 +227,81 @@ def test_a_voice_gets_the_name_after_two_matches(tmp_path):
     assert store.line(later)["person"] == alice                     # 以后光凭声音就认得
 
 
-def test_a_tagged_line_teaches_the_voice(tmp_path):
+def test_a_voice_is_learned_once_two_tagged_lines_sound_alike(tmp_path, monkeypatch):
     book, store, sid = _tag_book(tmp_path)
-    audio = np.full(3 * 16000, .1, np.float32)
+    monkeypatch.setitem(speakers._tier, "named_only", True)          # 只要有名字的声音
     line = _hear(book, sid, [0, 1])
-    book.tag(line, "Bobby", True, audio)
-    assert len(store.prints(store.line(line)["person"])) == 1
+    book.tag(line, "Bobby", True, CLIP)                             # 牌子亮着的未必就是他在说
+    assert _name(book, line) == "Bobby" and store.prints() == []
+    early = _hear(book, sid, [0, 1])
+    assert _name(book, early) == ""
+    again = _hear(book, sid, [0.1, 0.995])
+    assert set(book.tag(again, "Bobby", True, CLIP)) == {again, early}      # 收下，前面没标的补上
+    assert [row["line"] for row in store.prints()] == [again] and _name(book, early) == "Bobby"
     assert store.line(_hear(book, sid, [0, 1]))["person"] == store.line(line)["person"]
     other = _hear(book, sid, [1, 0])                                # 完全不像：名字照记，声音不收
-    book.tag(other, "Bobby", True, audio)
+    book.tag(other, "Bobby", True, CLIP)
     assert all(row["line"] != other for row in store.prints(store.line(line)["person"]))
+
+
+def test_the_only_other_person_in_the_room_gets_the_line_but_no_sample(tmp_path, monkeypatch):
+    book, store, sid = _tag_book(tmp_path)
+    monkeypatch.setitem(speakers._tier, "named_only", True)
+    lines = [_hear(book, sid, [0, 1]) for _ in range(3)]
+    lines.append(store.add_line(sid, "speaker", "嗯"))
+    store.update_line(lines[-1], status=STATUS_SHORT)
+    for line in lines:
+        assert book.only(line, "Bobby") == [line] and _name(book, line) == "Bobby"
+    assert {store.line(line)["how"] for line in lines} == {"room"} and store.prints() == []
+    assert _name(book, _hear(book, sid, [0, 1])) == ""  # 房间里又有了别人：单凭声音还不认得
+    book.tag(lines[0], "Carol", True, CLIP)                        # 名牌看清了才算数
+    assert book.only(lines[0], "Bobby") == [] and _name(book, lines[0]) == "Carol"
+    book.assign(lines[1], None, enrich=False)                       # 你自己取消的，不再标上
+    assert book.only(lines[1], "Bobby") == [] and _name(book, lines[1]) == ""
+
+
+def test_long_sentences_in_a_room_for_two_become_samples(tmp_path, monkeypatch):
+    book, store, sid = _tag_book(tmp_path)
+    monkeypatch.setitem(speakers._tier, "named_only", True)
+
+    def said(vec, seconds):
+        line = _hear(book, sid, vec)
+        store.update_line(line, seconds=seconds)
+        book.only(line, "Bobby", CLIP)
+        return line
+
+    for _ in range(3):
+        said([1, 0], 6.0)                                           # NPC 一直在说：牌子没亮过，不收
+    said([0, 1], 6.0)
+    assert store.prints() == []
+    book.tag(_hear(book, sid, [0, 1]), "Bobby", True, CLIP)         # 他说话时牌子亮了
+    kept = said([0.05, 0.999], 6.0)
+    assert [row["line"] for row in store.prints()] == [kept]
+    said([1, 0], 9.0)                                               # 和他的样本不是一个声音
+    said([0, 1], 1.0)                                               # 太短
+    assert [row["line"] for row in store.prints()] == [kept]
+
+
+def test_a_video_in_a_room_for_two_is_taken_back_once_his_voice_is_known(tmp_path, monkeypatch):
+    book, store, sid = _tag_book(tmp_path)
+    monkeypatch.setitem(speakers._tier, "named_only", True)
+    video, his = _hear(book, sid, [1, 0]), _hear(book, sid, [0.05, 0.999])
+    assert book.only(video, "Bobby") and book.only(his, "Bobby")
+    _know(book, sid, "Bobby", [0, 1])                              # 牌子亮着说过两句：知道是谁了
+    assert len(store.prints()) == 1
+    assert _name(book, video) == "" and _name(book, his) == "Bobby"
+    assert book.only(_hear(book, sid, [1, 0]), "Bobby") == []       # 以后完全不像的也不标
+
+
+def test_a_new_voice_does_not_take_lines_named_by_the_room(tmp_path):
+    book, store, sid = _tag_book(tmp_path)
+    lines = []
+    for _ in range(4):                                              # 攒够三句会编成「声音 1」
+        lines.append(_hear(book, sid, [0, 1]))
+        book.only(lines[-1], "Bobby")
+    assert {_name(book, line) for line in lines} == {"Bobby"}
+    bobby = store.line(lines[0])["person"]
+    assert all(row["person"] != bobby for row in store.prints())     # 样本不归他
 
 
 def test_a_name_known_only_from_the_voice_proves_nothing(tmp_path):
@@ -249,25 +326,21 @@ def test_what_the_user_said_wins_over_the_name_tag(tmp_path):
 def test_a_known_voice_stands_until_the_tags_disagree_again_and_again(tmp_path):
     """说话的人离得近，自己的名牌在画面外，亮着的是身后的人：一两句不算数。"""
     book, store, sid = _tag_book(tmp_path)
-    first = _hear(book, sid, [1, 0])
-    book.tag(first, "Alice", True, np.full(3 * 16000, .1, np.float32))
+    first, second = _know(book, sid, "Alice", [1, 0])
     alice = store.line(first)["person"]
-    lines = [_hear(book, sid, [1, 0]) for _ in range(3)]
-    assert [book.tag(line, "Bobby", True) for line in lines[:2]] == [[], []]
+    lines = [_hear(book, sid, [1, 0]) for _ in range(4)]
+    assert [book.tag(line, "Bobby", True) for line in lines[:3]] == [[], [], []]
     assert {store.line(line)["person"] for line in lines} == {alice}
-    assert set(book.tag(lines[2], "Bobby", True)) == set(lines)     # 当初认错了：声音还给 Bobby
-    bobby = store.line(lines[2])["person"]
+    assert set(book.tag(lines[3], "Bobby", True)) == {first, second, *lines}    # 当初认错了
+    bobby = store.line(lines[3])["person"]
     assert store.person(bobby)["name"] == "Bobby"
     assert {row["person"] for row in store.prints()} == {bobby}
-    assert store.line(first)["person"] == alice                     # 名牌上看到过的那句不动
+    assert store.line(first)["person"] == bobby                     # 最早认错的那句也跟着改
 
 
 def test_every_agreement_makes_a_name_harder_to_take_away(tmp_path):
     book, store, sid = _tag_book(tmp_path)
-    first = _hear(book, sid, [1, 0])
-    book.tag(first, "Alice", True, np.full(3 * 16000, .1, np.float32))
-    alice = store.line(first)["person"]
-    book.tag(_hear(book, sid, [1, 0]), "Alice", True)
+    alice = store.line(_know(book, sid, "Alice", [1, 0])[0])["person"]
     book.tag(_hear(book, sid, [1, 0]), "Bobby", True, lit={"Alice", "Bobby"})   # 她的牌子也亮着
     for _ in range(5):
         assert book.tag(_hear(book, sid, [1, 0]), "Bobby", True) == []
@@ -276,9 +349,8 @@ def test_every_agreement_makes_a_name_harder_to_take_away(tmp_path):
 
 def test_voice_and_tag_are_weighed_together(tmp_path):
     book, store, sid = _tag_book(tmp_path)
-    audio = np.full(3 * 16000, .1, np.float32)
     for name, voice in (("Alice", [1, 0]), ("Bobby", [0, 1])):
-        book.tag(_hear(book, sid, voice), name, True, audio)
+        _know(book, sid, name, voice)
     line, alices = store.add_line(sid, "speaker", "嗯", seconds=1.0), vec(20)
     both = {"Alice", "Bobby"}
     assert book.judge(line, "Bobby", both, alices) == "Alice"               # 都亮着：听声音的
@@ -290,17 +362,21 @@ def test_voice_and_tag_are_weighed_together(tmp_path):
 
 def test_a_voice_unlike_his_never_gets_his_name(tmp_path):
     book, store, sid = _tag_book(tmp_path)
-    book.tag(_hear(book, sid, [0, 1]), "Bobby", True, np.full(3 * 16000, .1, np.float32))
+    _know(book, sid, "Bobby", [0, 1])
     line = store.add_line(sid, "speaker", "嗯", seconds=1.0)
     assert {book.judge(line, "Bobby", {"Bobby"}, vec(180)) for _ in range(20)} == {""}
+    # 从头到尾只亮着他一块牌子：样本还少时听名牌的，早就熟了的不听
+    assert book.judge(line, "Bobby", {"Bobby"}, vec(180), alone=True) == "Bobby"
+    _know(book, sid, "Bobby", [0, 1])
+    assert len(store.prints()) == 3
+    assert book.judge(line, "Bobby", {"Bobby"}, vec(180), alone=True) == ""
+    assert book.judge(line, "Bobby", {"Bobby"}, vec(80), alone=True) == "Bobby"
 
 
 def test_coincidences_in_a_long_chat_do_not_add_up(tmp_path):
     """聊得久了，总会零星撞上几次身后的 Bobby 亮着：认得的声音不改名，没名字的也不归他。"""
     book, store, sid = _tag_book(tmp_path)
-    first = _hear(book, sid, [1, 0])
-    book.tag(first, "Alice", True, np.full(3 * 16000, .1, np.float32))
-    alices, strangers = [first], []
+    alices, strangers = _know(book, sid, "Alice", [1, 0]), []
     for turn in range(40):
         for said, voice in ((alices, [1, 0]), (strangers, [0, 1])):
             said.append(_hear(book, sid, voice))
@@ -317,3 +393,192 @@ def test_lines_with_several_people_are_not_given_to_one(tmp_path):
     line = store.add_line(sid, "speaker", "一起说")
     store.update_line(line, status=STATUS_MULTI)
     assert book.tag(line, "Alice", True) == [] and store.line(line)["person"] is None
+
+
+def _name(book, line):
+    person = book.store.line(line)["person"]
+    return book.store.person(person)["name"] if person else ""
+
+
+def _mixed_up(book, sid, hers, his):
+    """他说话时亮着她的名牌，声音被收成她的（旧版会这样）；下一句就认成了她。"""
+    for voice in (hers, hers, hers, his):
+        line = _hear(book, sid, voice)
+        book.tag(line, "Alice", True, CLIP, {"Alice"})
+    alice = book.store.person_by_vrc("Alice")["id"]
+    assert len(book.store.prints(alice)) == 2                       # 现在不像的先不收
+    book.add_print(alice, np.array(his, np.float32), CLIP, source="auto", session=sid, line=line)
+    return line, _hear(book, sid, his)
+
+
+def test_a_voice_learned_under_the_wrong_name_goes_back_to_its_owner(tmp_path):
+    book, store, sid = _tag_book(tmp_path)
+    alices, bobbys = [1, 0, 0], [0.3, 0.95, 0]
+    line, wrong = _mixed_up(book, sid, alices, bobbys)
+    assert _name(book, line) == _name(book, wrong) == "Alice"
+    mine = [_hear(book, sid, bobbys) for _ in range(3)]
+    for said in mine:
+        book.tag(said, "Bobby", True, CLIP, {"Bobby"}, alone=True)
+    assert [_name(book, said) for said in (*mine, line, wrong)] == ["Bobby"] * 5
+    alice = store.person_by_vrc("Alice")["id"]
+    assert len(store.prints(alice)) == 2                            # 她自己的两条还在
+    # 混进她那里的那条扔掉了；他的样本从对上两次名牌的那句收起
+    assert {row["line"] for row in store.prints() if row["person"] != alice} == {*mine[1:]}
+    assert _name(book, _hear(book, sid, bobbys)) == "Bobby"
+    assert _name(book, _hear(book, sid, alices)) == "Alice"
+
+
+def test_marking_one_line_pulls_the_same_voice_out_of_someone_else(tmp_path):
+    book, store, sid = _tag_book(tmp_path)
+    line, later = _mixed_up(book, sid, [1, 0], [0.3, 0.95])
+    alice = store.person_by_vrc("Alice")["id"]
+    store.save_audio(later, CLIP)
+    done = book.assign(later, NEW_PERSON, models=FakeModels(np.array([0.3, 0.95], np.float32)))
+    assert store.line(line)["person"] == done.person and len(store.prints(alice)) == 2
+    assert book.undo(done, models=FakeModels())
+    assert store.line(line)["person"] == alice
+    assert line in {row["line"] for row in store.prints(alice)}
+
+
+def test_a_different_voice_is_not_learned_at_once(tmp_path):
+    book, store, sid = _tag_book(tmp_path)
+    _know(book, sid, "Alice", [1, 0, 0])
+    alice = store.person_by_vrc("Alice")["id"]
+    for count in (1, 1, 4):                                         # 对上三次才信她还有这种声音
+        book.tag(_hear(book, sid, [0, 1, 0]), "Alice", True, CLIP)
+        assert len(store.prints(alice)) == count
+
+
+def test_a_new_name_does_not_start_from_someone_elses_voice(tmp_path):
+    book, store, sid = _tag_book(tmp_path)
+    _know(book, sid, "Alice", [1, 0])
+    line = _hear(book, sid, [0.5, 0.866])                           # 有点像 Alice，又认不准
+    book.tag(line, "Bobby", True, CLIP)
+    assert _name(book, line) == "Bobby" and store.prints(store.line(line)["person"]) == []
+
+
+def test_one_wrong_tag_does_not_give_a_whole_new_voice_away(tmp_path):
+    book, store, sid = _tag_book(tmp_path)
+    _know(book, sid, "Alice", [1, 0])
+    book.tag(_hear(book, sid, [0, 1]), "Alice", True, CLIP)         # 别人在说，亮着的是 Alice
+    others = [_hear(book, sid, [0, 1]) for _ in range(2)]           # 攒够三句：是个新的声音
+    assert {_name(book, line) for line in others} == {""}
+    assert store.line(others[0])["person"] and len(store.prints(1)) == 1
+
+
+def test_the_only_lit_tag_beats_the_voice_unless_it_is_well_proven(tmp_path):
+    book, _store, sid = _tag_book(tmp_path)
+    _know(book, sid, "Alice", [1, 0])
+    first = _hear(book, sid, [1, 0])
+    assert _name(book, first) == "Alice"
+    assert book.tag(first, "Bobby", True, CLIP, {"Bobby"}) == []            # 还亮着别人：听声音的
+    assert first in book.tag(first, "Bobby", True, CLIP, {"Bobby"}, alone=True)
+    assert _name(book, first) == "Bobby"
+
+    other, _store, sid = _tag_book(tmp_path / "proven")
+    for _ in range(3):
+        other.tag(_hear(other, sid, [1, 0]), "Alice", True, CLIP)
+    behind = _hear(other, sid, [1, 0])                      # 她走近了，身后 Bobby 亮着
+    assert other.tag(behind, "Bobby", True, CLIP, {"Bobby"}, alone=True) == []
+    assert _name(other, behind) == "Alice"
+
+
+def test_a_name_guessed_from_the_voice_is_no_proof(tmp_path):
+    book, store, sid = _tag_book(tmp_path)
+    line = _hear(book, sid, [1, 0])
+    book.tag(line, "Alice", False, CLIP)
+    assert store.line(line)["vec"] is None and store.prints() == []
+
+
+def test_only_named_voices(tmp_path):
+    book, store, sid = _tag_book(tmp_path)
+    old = [_hear(book, sid, [1, 0, 0]) for _ in range(3)]
+    assert _name(book, old[0]) == "" and store.line(old[0])["person"]       # 以前攒下的「声音 1」
+    speakers.configure("safe", 1, named_only=True)
+    try:
+        assert store.line(_hear(book, sid, [1, 0, 0]))["person"] is None    # 不拿来比
+        for _ in range(4):
+            assert store.line(_hear(book, sid, [0, 1, 0]))["person"] is None
+        assert len(store.people()) == 1                                     # 也不再编号
+        _know(book, sid, "Bobby", [0, 1, 0])
+        assert _name(book, _hear(book, sid, [0, 1, 0])) == "Bobby"          # 看到名牌的才认
+    finally:
+        speakers.configure("safe", 3)
+
+
+def test_only_clean_lines_become_samples(tmp_path):
+    """混着别人声音的、单凭声音认出来而名牌没证实过的，都不收成样本。"""
+    from lcsay.voiceprint import Analysis
+
+    book, store, sid = _tag_book(tmp_path)
+    alice = store.line(_know(book, sid, "Alice", [1, 0])[0])["person"]
+    assert len(store.prints(alice)) == 1
+    mixed = store.add_line(sid, "speaker", "旁边有人插话", seconds=3.0)
+    book.observe(mixed, Analysis(3.0, "", vec(0), clean=False), CLIP)
+    assert _name(book, mixed) == "Alice" and len(store.prints(alice)) == 1
+    _hear(book, sid, [1, 0])                                        # 名牌证实过两次的声音：收
+    assert len(store.prints(alice)) == 2
+    near = _hear(book, sid, [0.62, 0.785])                          # 勉强够像：标上，不收
+    assert _name(book, near) == "Alice" and len(store.prints(alice)) == 2
+    # 名牌认的是 Bobby、她的牌子只是也亮着：还标她，不收。名牌认的也是她才收
+    book.tag(near, "Bobby", True, CLIP, {"Alice", "Bobby"})
+    assert _name(book, near) == "Alice" and len(store.prints(alice)) == 2
+    book.tag(_hear(book, sid, [0.62, 0.785]), "Alice", True, CLIP, {"Alice"})
+    assert len(store.prints(alice)) == 3
+
+
+def test_a_wrong_sample_is_thrown_out_with_the_lines_it_caused(tmp_path):
+    """以前收错的一条，会让另一个人一直被认成她：扔掉那条，因它认出来的句子不再标。"""
+    book, store, sid = _tag_book(tmp_path)
+    line, wrong = _mixed_up(book, sid, [1, 0], [0.3, 0.95])
+    alice = store.person_by_vrc("Alice")["id"]
+    assert _name(book, wrong) == "Alice" and len(store.prints(alice)) == 3
+    moves = book.settle()
+    assert [(move[0], move[2]) for move in moves.lines] == [(wrong, None)]
+    left = {row["line"] for row in store.prints(alice)}
+    assert line not in left and len(left) == 2
+    row = store.line(wrong)
+    assert (row["person"], row["how"], row["status"]) == (None, "", speakers.STATUS_UNSURE)
+    assert _name(book, _hear(book, sid, [0.3, 0.95])) == ""         # 不再一错再错
+    assert book.settle().lines == []
+
+
+def test_short_lines_follow_when_the_voice_changes_hands(tmp_path):
+    """短句只凭声音认：当初认错了人，后来改正时短句也要跟着改，但短句不能拿来当证据。"""
+    from lcsay.voiceprint import STATUS_SHORT, Analysis
+
+    book, store, sid = _tag_book(tmp_path)
+    _know(book, sid, "Alice", [1, 0])
+    short = store.add_line(sid, "speaker", "嗯好", seconds=1.0)
+    assert book.observe(short, Analysis(1.0, STATUS_SHORT, vec(0)), CLIP) == [short]
+    assert _name(book, short) == "Alice" and store.line(short)["vec"] is not None
+    for said in [_hear(book, sid, [1, 0]) for _ in range(4)]:
+        changed = book.tag(said, "Bobby", True)
+    assert short in changed and _name(book, short) == "Bobby"
+    alone = store.add_line(sid, "speaker", "哦", seconds=1.0)
+    book.observe(alone, Analysis(1.0, STATUS_SHORT, vec(90)), CLIP)
+    book.tag(alone, "Carol", True)
+    assert _name(book, alone) == "Carol" and not book._proofs().near(vec(90))
+
+
+def test_someone_who_only_says_uh_huh_is_not_a_second_speaker():
+    def part(person, seconds):
+        return {"person": person, "seconds": seconds}
+
+    assert speakers.talkers([part(1, 4.0), part(2, 0.8), part(None, 3.0), part(1, 1.0)]) == [1]
+    assert speakers.talkers([part(1, 4.0), part(2, 2.0)]) == [1, 2]
+    assert speakers.talkers([part(1, 1.0), part(2, 0.8)]) == [1, 2]
+    assert speakers.talkers([{"person": 3}, {"person": 4}]) == [3, 4]       # 没记时长的老记录
+
+
+def test_a_line_with_an_uh_huh_is_matched_but_never_learned(book):
+    sid = book.store.new_session()
+    pid = book.store.line([say(book, sid, 0)[0] for _ in range(2)][-1])["person"]
+    prints = len(book.store.prints(pid))
+    line = book.store.add_line(sid, "speaker", "x", seconds=4.0)
+    assert book.observe(line, Analysis(4.0, "", vec(0), aside=True), AUDIO) == [line]
+    assert book.store.line(line)["person"] == pid and len(book.store.prints(pid)) == prints
+    for _ in range(4):                          # 没见过的声音，每句都有人插话：也不攒成新的人
+        line = book.store.add_line(sid, "speaker", "x", seconds=4.0)
+        assert book.observe(line, Analysis(4.0, "", vec(120), aside=True), AUDIO) == []
+    assert [person["id"] for person in book.store.people()] == [pid]

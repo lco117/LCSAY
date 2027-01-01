@@ -2,8 +2,9 @@
 
 | 组件 | 版本 | 许可 | 用途 |
 |---|---|---|---|
-| transcribe-cpp | 0.4.2 | MIT | Qwen3-ASR 的 C++/Python 推理运行时 |
+| transcribe-cpp | 0.6.0 | MIT | Qwen3-ASR 的 C++/Python 推理运行时 |
 | Qwen3-ASR-0.6B-Q8_0.gguf | Q8_0 | Apache-2.0（Qwen） | 语音识别模型，运行时下载，不随仓库分发 |
+| cohere-transcribe-2.0-nano-Q8_0.gguf | Q8_0 | Apache-2.0（Cohere） | 可选的语音识别模型，运行时下载，不随仓库分发 |
 | SenseVoiceSmall-onnx（iic/SenseVoiceSmall-onnx） | model_quant.onnx | Apache-2.0（FunAudioLLM / 阿里通义实验室） | 可选的 CPU 语音识别模型，运行时从魔搭下载，不随仓库分发 |
 | Silero VAD v4 (ONNX) | v4 | MIT | 语音段检测；`src/lcsay/assets/silero_vad_v4.onnx` 内置 |
 | onnxruntime | 1.32.0 | MIT | 跑 Silero VAD 与图像识别模型 |
@@ -23,7 +24,10 @@
 | edge-tts | 7.4.2 | LGPL-3.0（部分文件 MIT） | 朗读的 Edge 引擎 |
 | aiohttp 及其依赖（multidict、yarl、frozenlist、propcache、aiosignal、aiohappyeyeballs、attrs）、tabulate | 见锁文件 | Apache-2.0 / MIT | edge-tts 的依赖 |
 | miniaudio（Python 绑定）与 cffi、pycparser | 1.73 | MIT / BSD-3-Clause | 解码 Edge 返回的 MP3 |
+| soundfile（python-soundfile） | 0.14.0 | BSD-3-Clause | 会话历史的录音压缩与读取 |
+| libsndfile（soundfile 内含，独立的 `libsndfile_x64.dll`，可自行替换；其中有 FLAC、Ogg、Vorbis、Opus、LAME、mpg123） | 1.2.2 | **LGPL-2.1-or-later**（FLAC、Ogg、Vorbis、Opus 为 BSD；LAME、mpg123 为 LGPL） | 同上；许可全文随包在 `_soundfile_data/COPYING` |
 | winrt-runtime 及 winrt-Windows.*（pywinrt） | 4.2.1 / 10.0.28000 | MIT | 朗读：调用 Windows 自带语音；气泡看板：读正在播放的音乐 |
+| [chibi_tts_flutter](https://github.com/kevinzhow/chibi_tts_flutter)（编成 `chibi_tts_ffi.dll`，内含 chibi-runtime、mili-tts 的中文前端、jieba 与拼音词典） | 025bf301 | Apache-2.0（依赖与词典为 MIT / Apache-2.0） | 朗读的本机小模型；见 [`licenses/chibi-tts-NOTICE.txt`](licenses/chibi-tts-NOTICE.txt) 与 [`licenses/Apache-2.0.txt`](licenses/Apache-2.0.txt) |
 | PyInstaller | 6.22.3 | GPL-2.0 with exception | 打包 exe（构建期工具，不进入运行时依赖树） |
 
 `silero_vad_v4.onnx` 取自 silero-vad v4 的官方 ONNX 导出（MIT），
@@ -34,7 +38,7 @@
 
 | 组件 | 版本 | 许可 | 用途 |
 |---|---|---|---|
-| transcribe-cpp 的 Vulkan 原生库 | 0.4.2 | MIT | 用显卡识别 |
+| transcribe-cpp 的 Vulkan 原生库 | 0.6.0 | MIT | 用显卡识别 |
 | llama.cpp（Windows Vulkan 发布包） | b12855 | MIT | 跑本地翻译模型 |
 | Index-Translate-2B-GGUF（`IndexTeam`） | Q3_K_M / Q4_K_M / Q5_K_M | Apache-2.0 | 本地翻译模型 |
 | PP-OCRv6 small det / rec ONNX（`PaddlePaddle`） | — | Apache-2.0 | 图像识别模型 |
@@ -42,6 +46,8 @@
 | [pyannote segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0) ONNX（经 sherpa-onnx 发布页分发） | 3.0 | MIT | 判断一句里是否多人、在哪换人；第一次用扬声器通道时下载 |
 | [Smart Turn](https://github.com/pipecat-ai/smart-turn) ONNX（Daily） | v3.2 | BSD-2-Clause | 判断一句话说完了没有；第一次用扬声器通道时下载 |
 | [janome](https://github.com/mocobeta/janome)（含 mecab-ipadic 词典） | 0.5.2 | Apache-2.0（词典沿用 IPADIC 许可） | 日语注音；按需从 PyPI 镜像下载，不随发行包带 |
+| [chibi-tts](https://huggingface.co/simulacra-inc/chibi-tts) 与 [chibi-yomi](https://huggingface.co/simulacra-inc/chibi-yomi) | f1d97065 / d76d99c3 | Apache-2.0 | 本机小模型朗读：日语 |
+| [mili-tts](https://huggingface.co/kevinzhow/mili-tts)（含 mili-yomi-zh） | 71f78eee | Apache-2.0 | 本机小模型朗读：普通话 |
 | VB-CABLE 驱动包（VB-Audio，[www.vb-cable.com](https://www.vb-cable.com)） | Pack46 | 捐赠软件（donationware），作者允许原样复制传播；见包内 readme.txt | 同声传译的虚拟声卡。「一键安装」下载原样的官方压缩包（先走本项目官网的原样转存，不通再回官网，两边都要对上钉死的 sha256），再打开它自己的安装程序；不静默安装、不并入本软件的安装流程。VB-CABLE 是捐赠软件，欢迎到官网支持作者 |
 
 ## Qt 与 PySide6（LGPL-3.0）
@@ -55,6 +61,9 @@
 - **动态链接**：Qt 与 PySide6 以独立的 `.dll` / `.pyd` 文件分发（安装版与 zip 版在
   `_internal\PySide6\`、`_internal\shiboken6\`），本项目没有修改它们，也没有静态链接。
   你可以用自己编译或另外下载的同大版本文件直接替换。
+- **图片格式插件**：安装包带 Qt 的 `qjpeg.dll`（内含 libjpeg-turbo，IJG / BSD-3-Clause；
+  This software is based in part on the work of the Independent JPEG Group）和 `qwebp.dll`
+  （内含 libwebp，BSD-3-Clause，© Google Inc.），用来读 jpg / webp 背景图。
 - **打包时只做删减**：用不到的模块、插件和翻译文件没有带上（清单见 `packaging/qt_trim.py`）。
 - **单文件 Portable 版**：同样的 DLL 打在一个 exe 里、运行时解压。想换 Qt 的话，用本仓库的
   源码和 `lcsay-portable.spec` 在自己的环境里重新打包即可。

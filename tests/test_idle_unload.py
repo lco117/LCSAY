@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from lcsay.engine import PHASE_READY, PHASE_RECORDING, Engine
+from lcsay.engine import PHASE_ERROR, PHASE_READY, PHASE_RECORDING, Engine
 from lcsay.settings import Settings
 
 
@@ -71,6 +71,9 @@ def test_controller_waits_the_full_time(qtbot, tmp_path, monkeypatch):
     assert not models.check_idle(2001)
     assert models.check_idle(2001 + 600)
     assert done.wait(5)
+    engine.phase = PHASE_ERROR                         # 麦克风打不开：模型还在，照样到点就卸
+    assert not models.check_idle(3000)
+    assert models.check_idle(3000 + 600)
 
 
 def test_manual_unload_frees_the_model_and_resumes_the_speaker_later(qtbot, tmp_path, monkeypatch):

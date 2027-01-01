@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
-from PySide6.QtCore import QObject, QPoint, QTimer, Signal
+from PySide6.QtCore import QObject, QPoint, QStandardPaths, QTimer, Signal
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QApplication,
@@ -31,6 +31,8 @@ from ...export import rows_to_srt, transcript
 from ...history_store import HistoryStore, read_wav
 from ...i18n import tr
 from ...speakers import NEW_PERSON, AssignResult
+from ...squeeze import SqueezeTask, is_busy
+from ...vrchat_photos import Photo, PhotoBook, SteamBook, photo_dir, steam_dirs
 from ..context import AppContext
 from ..speaker_names import ME_COLOR, UNKNOWN_COLOR, person_color, person_name
 from ..widgets.controls import Combo
@@ -43,6 +45,10 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("ui.history")
 
+PHOTO_LAG_S = 3.0        # 刚拍的先等 VRChat 把文件写完
+AFTER_S = 60.0           # 一场结束后这么久内拍的也算这一场
+
+
 class Hub(QObject):
     """`changed()`：人物或标记改过了，当前视图该重画。"""
 
@@ -52,6 +58,9 @@ class Hub(QObject):
         super().__init__(parent)
         self.ctx = ctx
         self.bar = bar
+        self.book = PhotoBook(photo_dir(Path(QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.PicturesLocation))))
+        self.steam_book = SteamBook(steam_dirs())
 
     # ---------- 数据 ----------
     @property
@@ -68,6 +77,27 @@ class Hub(QObject):
         except Exception as exc:                # noqa: BLE001 - 库坏了页面也得能开
             log.warning("打开会话历史失败：%s", exc)
             return None
+
+    def photos_of(self, session: dict) -> list[Photo]:
+        """这一场期间拍的 VRChat 照片，按时间排好；设置里关了就没有。
+
+        从打开软件算到退出。没记下这两个时刻的（旧会话、软件没正常退出）按第一句到最后一句算。"""
+        if not self.ctx.settings.history_photos:
+            return []
+        stop = time.time() - PHOTO_LAG_S
+        if session["id"] != getattr(self.journal, "session", ""):       # 不是正在记的这场
+            stop = min(stop, max(session["closed"], session["ended"] + AFTER_S))
+        start = session["opened"] or session["started"]
+        found = self.book.between(start, stop)
+        if self.ctx.settings.history_photos_steam:
+            found = sorted(found + self.steam_book.between(start, stop), key=lambda p: p.ts)
+        return found
+
+    def deleted(self) -> None:
+        """用户删掉了会话、人或声纹样本：每日备份里也清掉，再让界面重画。"""
+        if self.journal is not None:
+            self.journal.forget_backup()
+        self.changed.emit()
 
     def shown_people(self, session: str = "") -> list[dict]:
         """可以指认的人：声纹库里的，加上这一场出现过的。"""
@@ -243,7 +273,7 @@ class Hub(QObject):
                 except history_io.Cancelled:
                     return {"cancelled": True}
                 return {"count": count, "name": Path(path).name}
-            self._transfer("export", job)
+            self.transfer("export", job)
 
     def import_package(self, path: str) -> None:
         store = self.store
@@ -254,13 +284,24 @@ class Hub(QObject):
                         "failed": len(found.failed), "bad_audio": found.bad_audio,
                         "cancelled": found.cancelled,
                         "reason": found.failed[0][1] if found.failed else ""}
-            self._transfer("import", job)
+            self.transfer("import", job)
+
+    def squeeze(self, fmt: str) -> SqueezeTask | None:
+        """在后台把旧录音压成 `fmt`；正在导出导入时它自己等着。"""
+        store = self.store
+        running = self.ctx.squeezing
+        if store is None or (running is not None and not running.finished):
+            return None
+        task = self.ctx.squeezing = SqueezeTask(store, fmt, busy=lambda: is_busy(self.ctx.engine),
+                                                hold=lambda: self._transferring)
+        task.start()
+        return task
 
     def cancel_transfer(self) -> None:
         self._cancel.set()
 
-    def _transfer(self, what: str,
-                  job: Callable[[history_io.Progress, Callable[[], bool]], dict]) -> None:
+    def transfer(self, what: str,
+                 job: Callable[[history_io.Progress, Callable[[], bool]], dict]) -> None:
         """后台干导出 / 导入；进度和结果用 `history_transfer` 事件报给页面。同时只干一件。"""
         if self._transferring:
             self.ctx.flash(tr("正在导出或导入，请稍等"))
@@ -585,14 +626,14 @@ class Hub(QObject):
         def done(value: object) -> None:
             if value and self.store is not None:
                 self.store.delete_person(pid)
-                self.changed.emit()
+                self.deleted()
 
         self.confirm("删除这个人", "他的声纹和试听片段会删掉，标过他的句子变回未标记。", "删除", done)  # noqa: E501
 
     def delete_print(self, print_id: int) -> None:
         if self.store is not None:
             self.store.delete_print(print_id)
-            self.changed.emit()
+            self.deleted()
 
     def rename_session(self, sid: str) -> None:
         store, host = self.store, self.ctx.host
@@ -662,7 +703,7 @@ class Hub(QObject):
                 self.store.delete_session(sid)
                 if after is not None:
                     after()
-                self.changed.emit()
+                self.deleted()
 
         self.confirm("删除这场会话", "文字和录音一起删掉，不能恢复。", "删除", done)
 

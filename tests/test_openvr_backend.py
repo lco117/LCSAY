@@ -159,7 +159,15 @@ def make_openvr(state: Fake) -> SimpleNamespace:
         ref._obj.value = 1234
         return state.compositor_error
 
-    table = SimpleNamespace(getMirrorTextureD3D11=mirror,
+    def mirror_gl(_eye, texture, shared):
+        texture._obj.value, shared._obj.value = 1234, 88
+        return state.compositor_error
+
+    table = SimpleNamespace(getMirrorTextureGL=mirror_gl,
+                            lockGLSharedTextureForAccess=lambda _s: None,
+                            unlockGLSharedTextureForAccess=lambda _s: None,
+                            releaseSharedGLTexture=lambda v, _s: state.released.append(v),
+                            getMirrorTextureD3D11=mirror,
                             releaseMirrorTextureD3D11=lambda v: state.released.append(v.value))
     names = ["VREvent_Quit", "VREvent_MouseMove", "VREvent_MouseButtonDown",
              "VREvent_MouseButtonUp", "VREvent_ScrollSmooth", "VREvent_ScrollDiscrete",
@@ -191,6 +199,7 @@ def make_openvr(state: Fake) -> SimpleNamespace:
         HmdVector2_t=lambda: SimpleNamespace(v=[0.0, 0.0]),
         Texture_t=lambda: SimpleNamespace(),
         TextureType_DirectX=0,
+        TextureType_OpenGL=1,
         ColorSpace_Auto=0,
         k_EGamepadTextInputModePassword=1,
         k_EGamepadTextInputModeNormal=0,
@@ -299,6 +308,19 @@ def test_poses_and_hand_matrices(backend, state):
     assert found["left"] is None and found["right"][0][3] == 1.0
 
 
+def test_head_of_the_shown_frame(backend, monkeypatch):
+    matrix = [[1.0, 0.0, 0.0, 9.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
+    pose = SimpleNamespace(bPoseIsValid=True, mDeviceToAbsoluteTracking=matrix)
+    compositor = SimpleNamespace(getTrackingSpace=lambda: 1,
+                                 getLastPoseForTrackedDeviceIndex=lambda _i: (pose, pose))
+    monkeypatch.setattr(backend.vr, "VRCompositor", lambda: compositor)
+    assert backend.frame_head() == matrix
+    compositor.getTrackingSpace = lambda: 0              # 游戏用坐姿坐标系：对不上，用此刻的
+    assert backend.frame_head()[0][3] == 0.5
+    del compositor.getTrackingSpace
+    assert backend.frame_head()[0][3] == 0.5
+
+
 def test_aim_uses_tip_pose_then_falls_back(backend, state):
     assert backend.aim_matrices()["left"][0][3] == 7.0
     state.input.tip = RuntimeError("no binding")
@@ -310,6 +332,18 @@ def test_aim_uses_tip_pose_then_falls_back(backend, state):
     assert trimmed["left"] is None and trimmed["right"] is not None
 
 
+def test_mirror_on_linux_gives_the_shared_texture_back(backend, state, monkeypatch):
+    monkeypatch.setattr("lcsay.vr.openvr_api.sys.platform", "linux")
+    assert backend.mirror_view(0, right=True) == 1234
+    backend.release_mirror(1234)
+    backend.release_mirror(1234)                        # 还过了就不再还
+    assert state.released[0] == 1234
+    state.compositor_error = 3
+    with pytest.raises(VrError, match="3"):
+        backend.mirror_view(0)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Direct3D 的那条路")
 def test_eyes_and_mirror(backend, state):
     eye, raw = backend.left_eye()
     assert eye == IDENTITY and raw == (-1.0, 1.0, -2.0, 2.0)

@@ -34,7 +34,23 @@ def _asr_page(qtbot, ctx):
 def test_backend_combo_offers_sensevoice(qtbot, ctx):
     page = _asr_page(qtbot, ctx)
     keys = [page.backend_combo.itemData(i) for i in range(page.backend_combo.count())]
-    assert keys == ["cpu", "vulkan", "sensevoice", "edge", "api", "aliqwen", "alifun"]
+    assert keys == ["cpu", "vulkan", "cohere-cpu", "cohere-vulkan", "sensevoice",
+                    "edge", "api", "aliqwen", "alifun"]
+
+
+def test_cohere_is_its_own_backend(qtbot, ctx):
+    page = _asr_page(qtbot, ctx)
+    box, s = page.backend_combo, ctx.settings
+    assert [page.size_combo.itemData(i) for i in range(page.size_combo.count())] == ["0.6b", "1.7b"]
+    assert not any(w.isVisible() for w in page._cohere_rows)
+    page._qwen_size = "1.7b"
+    box.setCurrentIndex(box.findData("cohere-cpu"))
+    assert (s.asr_backend, s.asr_model) == ("cpu", "cohere-nano")
+    assert not any(w.isVisible() for w in page._size_rows)
+    assert all(w.isVisible() for w in page._cohere_rows)
+    box.setCurrentIndex(box.findData("vulkan"))
+    assert (s.asr_backend, s.asr_model) == ("vulkan", "1.7b")
+    assert all(w.isVisible() for w in page._size_rows)
 
 
 def test_sensevoice_note_and_qwen_rows(qtbot, ctx):
@@ -71,3 +87,13 @@ def test_hotword_switch_greyed_for_sensevoice(qtbot, ctx):
     assert not page.enable_switch.isEnabled()
     assert page.backend_note.isVisible()
     assert "SenseVoice" in page.state_label.text()
+
+
+def test_cohere_note_names_the_languages_it_lacks(qtbot, ctx):
+    ctx.settings.asr_model = "cohere-nano"
+    page = _asr_page(qtbot, ctx)
+    assert page.backend_note.isVisible() and "14 种语言" in page.backend_note.text()
+    assert "不在其中" not in page.backend_note.text()
+    ctx.settings.source_lang = "ru"
+    page._show_backend_note()
+    assert "不在其中" in page.backend_note.text()

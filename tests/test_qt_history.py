@@ -93,6 +93,35 @@ def test_list_shows_card_and_opens_chat(page, qtbot):
     assert "<b>对方</b>的话" in texts(page.chat)
 
 
+def test_picking_several_lines(page, qtbot, monkeypatch):
+    from lcsay.ui.history import chat_view
+    from lcsay.ui.history.pick import PickCover
+
+    page.open_session(page.sid)
+    chat, (mine, theirs, mixed) = page.chat, page.lines
+    qtbot.waitUntil(lambda: set(chat.bubbles) == {mine, theirs, mixed})
+    made: list = []
+    monkeypatch.setattr(chat_view, "show_talk_image", lambda _h, _s, ids: made.append(ids))
+    assert chat.pick_bar.isHidden()
+    chat.start_picking(theirs)
+    assert not chat.pick_bar.isHidden() and "1" in chat.pick_bar.count.text()
+    qtbot.mouseClick(chat.bubbles[mine][1].findChild(PickCover), Qt.MouseButton.LeftButton)
+    chat.pick_bar.image.click()
+    assert made == [[mine, theirs]]
+    chat.toggle_pick(mine)
+    chat.toggle_pick(mixed, through=True)                   # Shift：从刚点的那句选到这句
+    assert chat.picked == {mine, theirs, mixed}
+    chat.pick_bar.star.click()
+    store = page.ctx.engine.journal.store
+    assert all(store.line(n)["star"] for n in page.lines) and chat.picked       # 重画后还在多选
+    assert all(chat.bubbles[n][1].findChild(PickCover) is not None for n in page.lines)
+    for number in page.lines:
+        chat.toggle_pick(number)
+    assert not chat.pick_bar.image.isEnabled()
+    chat.pick_bar.done.click()
+    assert chat.picked is None and chat.pick_bar.isHidden()
+
+
 def test_filters_and_icon_only_panel_toggle(page, qtbot):
     page.open_session(page.sid)
     page.chat.set_filter("me")
@@ -374,7 +403,8 @@ def test_scrolling_to_top_loads_older_lines_in_place(page, qtbot):
     bar = page.chat.scroller.verticalScrollBar()
     qtbot.waitUntil(lambda: bar.maximum() > 0 and bar.value() == bar.maximum())
     assert list(page.chat.bubbles) == ids[-chat_view.FIRST_SIZE:]       # 先画最后几句
-    qtbot.waitUntil(lambda: list(page.chat.bubbles) == ids[-chat_view.PAGE_SIZE:], timeout=2000)
+    qtbot.waitUntil(lambda: list(page.chat.bubbles) == ids[-chat_view.PAGE_SIZE:]
+                    and page.chat._settling == 0, timeout=2000)      # 排版途中的滚动不算用户滚的
     assert not any("更早" in b.text() for b in page.chat.findChildren(QPushButton))
     oldest = ids[-chat_view.PAGE_SIZE]
     bar.setValue(0)
@@ -481,7 +511,7 @@ def test_multi_select_exports_only_the_picked(qtbot, page, monkeypatch):
     sessions.set_picking(False)
     assert not sessions.picked and not sessions.picks.isVisible()
     opened = []
-    sessions.opened.connect(opened.append)
+    sessions.opened.connect(lambda sid, _found: opened.append(sid))
     sessions.cards[page.sid].clicked.emit()
     assert opened == [page.sid]
 
@@ -691,7 +721,8 @@ def test_star_note_and_filters_on_bubbles(page, qtbot, monkeypatch):
     store = page.hub.store
     page.chat.set_star(page.lines[1], True)
     assert store.line(page.lines[1])["star"] == 1
-    assert [b.text() for b in page.chat.findChildren(QPushButton) if "星标" in b.text()] \
+    assert [b.text() for b in page.chat.findChildren(QPushButton)
+            if "星标" in b.text() and b is not page.chat.pick_bar.star] \
         == ["★ 星标 · 1"]
     monkeypatch.setattr(QInputDialog, "getMultiLineText",
                         lambda *a, **k: ("记得问他地图名", True))
@@ -851,3 +882,55 @@ def test_showing_the_list_again_only_redraws_changed_cards(page, qtbot):
     assert page.sessions.cards[page.sid] is kept and kept.isVisible()
     page.on_shown()
     assert not page.sessions._loading                   # 没改动：连查都不查
+
+
+def test_search_carries_into_the_session(page, qtbot):
+    from lcsay.ui.history.common import ElidedLabel
+
+    page.sessions.search.setText("混在")
+    page.sessions.render_list()
+    hit = page.sessions.cards[page.sid].findChild(ElidedLabel, "SearchHit")
+    assert hit is not None and "很多人混在一起" in hit.text() and hit.text().startswith("1 句")
+    page.sessions._clicked(page.sid)
+    chat, (_mine, _theirs, mixed) = page.chat, page.lines
+    assert chat.search.text() == "混在" and list(chat.bubbles) == [mixed]
+    around = chat.bubbles[mixed][1].findChild(QPushButton, "Around")
+    assert around is not None
+    around.click()                                          # 回到当时的对话，前后都看得见
+    assert chat.search.text() == "" and len(chat.bubbles) == 3
+    assert chat.bubbles[mixed][1].findChild(QPushButton, "Around") is None
+
+
+def test_search_by_name_opens_normally(page):
+    page.hub.store.rename_session(page.sid, "周末聚会")
+    page.sessions.search.setText("周末")
+    page.sessions.render_list()
+    page.sessions._clicked(page.sid)                        # 话里没有这两个字：整场都显示
+    assert page.chat.search.text() == "" and len(page.chat.bubbles) == 3
+
+
+def test_found_words_are_marked_as_plain_text(page):
+    page.open_session(page.sid, "对方")
+    theirs = page.lines[1]
+    label = next(x for x in page.chat.frames[theirs].findChildren(QLabel)
+                 if x.property("plain"))
+    assert label.property("plain") == "<b>对方</b>的话"
+    assert "&lt;b&gt;" in label.text() and "background-color" in label.text()
+
+
+def test_clearing_the_search_stays_there(page, qtbot):
+    store = page.hub.store
+    for n in range(80):
+        store.add_line(page.sid, "speaker", f"后来说的 {n}")
+    page.open_session(page.sid, "混在")
+    page.chat.search.clear()
+    assert page.lines[2] in page.chat.bubbles               # 不是跳到最后四十句
+    assert page.chat.search.text() == ""
+
+
+def test_snippet_keeps_the_match_in_view():
+    from lcsay.ui.history.common import snippet
+
+    assert snippet(["前面有很长很长很长的一段话，然后才是 Mango 汁"], "mango").startswith("…")
+    assert "Mango" in snippet(["", "x" * 200 + " Mango 汁"], "mango")
+    assert snippet(["没有"], "mango") == "" == snippet(["a.b"], "")

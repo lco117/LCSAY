@@ -40,6 +40,8 @@ AVATAR_ADDRESS = "/avatar/change"
 BUBBLE_WAIT_S = 30.0
 BUBBLE_RETRY_S = 0.5
 TEXT_MAX = 500
+#: 插件自己的数据放在 `<数据目录>/plugin-data/<id>/`
+STORE_NAME = "plugin-data"
 TRANSLATE_MAX = 5000
 
 #: 权限 id -> 给用户看的说明
@@ -53,6 +55,7 @@ PERMISSIONS: dict[str, str] = {
     "osc_send": "给 VRChat 发 OSC：改模型参数、模拟按键和移动",
     "say": "替你发话：翻译后发到气泡",
     "bubble": "往你的气泡里写字",
+    "subtitle": "在你的字幕里显示一行字（只有你看得见）",
     "speak": "用你设置的声音朗读",
     "translate": "用你的翻译服务翻译文字（可能产生费用）",
     "control": "开关麦克风、扬声器通道和同声传译，切换场景",
@@ -190,6 +193,7 @@ class PluginApi:
     def __init__(self, host: PluginHost, manifest: Manifest) -> None:
         self._host = host
         self.id = manifest.id
+        self._name = manifest.name or manifest.id
         self.data_dir = manifest.directory
         self.log = logging.getLogger(f"plugin.{manifest.id}")
         self.permissions = frozenset(manifest.permissions)
@@ -201,10 +205,13 @@ class PluginApi:
         self._osc: list[tuple[str, Callable[[str, Any], None]]] = []
         self._hotkeys: list[Hotkey] = []
         self._osc_rate = Bucket(30, 60)
+        self._track_rate = Bucket(120, 240)      # /tracking/*：姿势要连续发，单独给大一点
         self._talk_rate = Bucket(0.5, 5)
         self._translate_rate = Bucket(2, 10)
+        self._note_rate = Bucket(1, 5)
         self._bubble: tuple[str, float] | None = None
         self._bubble_lock = threading.Lock()
+        self._players: tuple[str, ...] = ()
         self._status_fn: Callable[[], list[dict]] | None = None
         self._lists: dict[str, tuple[Callable[[], list[dict]], Callable[[str], None]]] = {}
         self._progress = ""
@@ -251,10 +258,11 @@ class PluginApi:
         self._host.osc_changed(self.id)
 
     # 发给 VRChat。值是布尔 / 整数 / 小数 / 文字或列表；每秒最多约 30 条，超了返回 False。
-    # /chatbox 不能发，气泡用 say() 或 show_bubble()
+    # /chatbox 不能发（只有 /chatbox/typing 这个“正在输入”指示可以），气泡用 say() 或 show_bubble()
     def osc_send(self, address: str, value: Any) -> bool:
         self._need("osc_send")
-        if self._closed or not self._osc_rate.take():
+        bucket = self._track_rate if address.lower().startswith("/tracking/") else self._osc_rate
+        if self._closed or not bucket.take():
             return False
         return self._host.osc_out.send(address, value)
 
@@ -293,6 +301,17 @@ class PluginApi:
                 self._bubble = None
                 return
         self._worker.schedule(BUBBLE_RETRY_S, self._pump_bubble)
+
+    # 在扬声器通道的字幕 / 聊天窗口里显示一行，前面带插件名。只有用户自己看得见，不进历史。
+    # 字幕关着时只在状态栏提示。每秒一条，太密返回 False
+    def show_subtitle(self, text: str) -> bool:
+        self._need("subtitle")
+        text = str(text).strip()[:TEXT_MAX]
+        services = self._host.services
+        if not text or services is None or self._closed or not self._note_rate.take():
+            return False
+        services.note(self._name, text)
+        return True
 
     # 用「同声传译」设置的声音读一段文字，不翻译。同声传译关着、太密时返回 False
     def speak(self, text: str) -> bool:
@@ -443,6 +462,14 @@ class PluginApi:
     def notify(self, message: str) -> None:
         self._host.notify(f"[{self.id}] {message}")
 
+    # 插件自己存的东西（记录、缓存）放这里：在插件文件夹外面，更新和删除插件都不会动它。
+    # `data_dir` 是插件文件夹本身，更新时除了 config.json 都会换成新的
+    @property
+    def store_dir(self) -> Path:
+        path = self._host.root().parent / STORE_NAME / self.id
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
     # 配置（存在插件目录里的 config.json，与主配置分开；password 类型的项落盘时加密）。
     # 用户在插件页改了配置会有 config 事件
     @property
@@ -459,12 +486,17 @@ class PluginApi:
 
     # 系统媒体控件：当前的歌（放着或暂停着，没有会话是空字典）与播放控制。会阻塞，别在界面线程里调。
     # 字段：song artist album album_artist player song_state song_seconds song_total song_left …
-    # action：play / pause / toggle / next / previous，作用于系统当前的媒体会话
+    # action：play / pause / toggle / next / previous。
+    # 默认只认音乐软件，不认浏览器和视频软件；用户在「气泡看板」页可以改成什么都认
     def now_playing(self) -> dict:
         return self._host.now_playing()
 
     def media_control(self, action: str) -> bool:
         return self._host.media_control(action)
+
+    # 只认这几个播放器（程序名里带的一段字，如 "cloudmusic"），看板里的歌名也跟着；不写 = 恢复默认
+    def use_player(self, *names: str) -> None:
+        self._players = tuple(str(x).strip().lower() for x in names if str(x).strip())
 
     # 打开 URI（orpheus://、spotify: 等）。只允许 http(s) 与插件声明过的 scheme
     def open_uri(self, uri: str) -> bool:
@@ -482,8 +514,10 @@ class PluginHost:
     def __init__(self, notify: Callable[[str], None] | None = None,
                  root: Path | None = None,
                  enabled: Callable[[], set[str]] | None = None,
-                 services: Any = None) -> None:
+                 services: Any = None,
+                 media_from: Callable[[], str] = lambda: "music") -> None:
         self._notify = notify
+        self._media_from = media_from
         self._root = root
         self._enabled = enabled or (lambda: set())
         self._loaded: dict[str, _Loaded] = {}
@@ -602,6 +636,7 @@ class PluginHost:
             except Exception:
                 log.warning("插件 %s 卸载时出错", pid, exc_info=True)
         item.api._close()
+        self._advertise()
         if self._listens(item.api) and self.services is not None:
             self.services.osc_changed()
         sys.modules.pop(f"lcsay_plugin_{pid}", None)
@@ -805,7 +840,16 @@ class PluginHost:
         """已载入的插件在听 OSC：请主程序把接收端口打开（已经开着就没有动作）。"""
         item = self._loaded.get(pid)
         if item is not None and self.services is not None and self._listens(item.api):
+            self._advertise()
             self.services.osc_changed()
+
+    def _advertise(self) -> None:
+        """有插件要头和手腕的位姿才向 VRChat 要；最后一个关掉后就不再要。"""
+        from . import oscquery
+
+        oscquery.set_vrsystem(any(
+            pattern.startswith("/tracking/vrsystem")
+            for item in self._targets() for pattern, _handler in item.api._osc))
 
     def osc_message(self, address: str, args: tuple) -> None:
         """收到一条 OSC（接收线程里调，每秒可能上百条）。"""
@@ -838,11 +882,18 @@ class PluginHost:
             except Exception:  # noqa: BLE001
                 pass
 
+    def players(self) -> tuple[str, ...] | None:
+        """歌名和播放控制认哪些播放器：插件指定了就只认那几个。None = 什么都认。"""
+        from .board_sources import players_for
+
+        return players_for(self._media_from(),
+                           tuple(name for item in self._targets() for name in item.api._players))
+
     def now_playing(self) -> dict:
         from .board_sources import now_playing
 
         try:
-            return dict(now_playing())
+            return dict(now_playing(self.players()))
         except Exception as exc:  # noqa: BLE001
             log.debug("读媒体信息失败：%s", exc)
             return {}
@@ -851,7 +902,7 @@ class PluginHost:
         from .board_sources import media_control
 
         try:
-            return media_control(action)
+            return media_control(action, self.players())
         except Exception as exc:  # noqa: BLE001
             log.debug("播放控制 %s 失败：%s", action, exc)
             return False
@@ -863,6 +914,10 @@ class PluginHost:
             log.warning("插件想打开不允许的地址：%s", uri[:60])
             return False
         self.opened.append(uri)
+        if sys.platform == "linux":
+            from .linux.desktop import open_target
+
+            return open_target(uri)
         if os.name == "nt":
             try:
                 os.startfile(uri)

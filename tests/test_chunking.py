@@ -78,23 +78,15 @@ def test_separator_none_joins_without_any_gap():
     assert joined == "Hola (你好)Adios (再见)"
     assert chr(10) not in joined
 
-def test_align_split_fills_pages():
-    """回归：旧版按 limit//2 给两边分预算，每页只用一半容量。
-
-    实测「这句话的意思是：如果我落下一滴眼泪，能否换来一点同情？」的中→西译文
-    （309 字符）翻了 6 页，每页 65~72 字符，最后一页只有 4 个字符；而 65 + 69 = 134
-    本来能塞进一条 140 的 chatbox。现在按长度占比分容量，页数应该少一半以上。
-    """
+def test_align_split_uses_as_few_pages_as_possible():
+    """309 字符的译文曾经翻了 6 页，最后一页只有 4 个字符。"""
     src = "这句话的意思是：如果我落下一滴眼泪，能否换来一点同情？"
     dst = ("El significado de esta frase es: si derramo una lágrima, "
            "¿podría obtener a cambio un poco de compasión?") * 3
     pages = align_split(dst, src, limit=140, show_source=True)
 
-    assert len(pages) <= 3                       # 旧算法是 6 页
+    assert len(pages) == 3
     assert all(len(format_pair(t, s)) <= 140 for t, s in pages)
-    for i, (t, s) in enumerate(pages[:-1]):
-        # 除最后一页外都要接近装满（放宽到 120，留给断点）
-        assert len(format_pair(t, s)) >= 120, (i, len(format_pair(t, s)))
     # 内容不丢
     assert "".join(t for t, _s in pages) == dst
     assert "".join(s for _t, s in pages) == src
@@ -130,12 +122,79 @@ def test_cap_pages_noop_when_under_limit():
     assert cap_pages(messages, 10, 140) == messages
 
 
-def test_bilingual_pages_keep_each_language_on_its_own_line():
-    from lcsay.chunking import build_messages
+LONG_EN = ("We went up to the lake before sunrise, and the whole valley was still covered in fog. "
+           "Next time you should come with us, because the view from the bridge is amazing.")
+LONG_JA = ("日の出前に湖まで登ったら、谷全体がまだ霧に包まれていました。"
+           "次は一緒に来てください、橋からの眺めが本当にすごいので。")
+LONG_ZH = "我们日出前就爬到了湖边，整个山谷还盖着雾。下次你也一起来，因为桥上看过去特别漂亮。"
 
-    translated = "a" * 80 + "\n" + "b" * 80
-    pages = [m.text for m in build_messages([(translated, "c" * 20)], limit=140)]
-    assert pages == ["a" * 80, "b" * 80 + "\n(" + "c" * 20 + ")"]
+
+def _texts(pairs, **kw):
+    return [m.text for m in build_messages(pairs, limit=144, **kw)]
+
+
+def test_a_long_sentence_turns_the_page_where_a_sentence_ends():
+    assert _texts([(LONG_EN, LONG_ZH)]) == [
+        "We went up to the lake before sunrise, and the whole valley was still covered in fog "
+        "(我们日出前就爬到了湖边，整个山谷还盖着雾)",
+        "Next time you should come with us, because the view from the bridge is amazing "
+        "(下次你也一起来，因为桥上看过去特别漂亮)"]
+    # 没有句号就找逗号，不留下孤零零的半个词组
+    english = ("Because most of the time I am inside the room by myself, and there are two more "
+               "rooms outside, so it really is needed")
+    chinese = "因为大部分时间都是我自己待在房间里面，外面还有另外两个隔间，所以是真的需要"
+    pages = _texts([(english, chinese)])
+    assert len(pages) == 2
+    assert [page.split(" (")[0][-1] for page in pages] == [",", "d"]
+
+
+def test_each_page_carries_both_languages_and_drops_the_original():
+    """两种译文放不进一条：每页都是同一段话的两种语言，不带原文；放得下就照旧带。"""
+    both = f"{LONG_EN}\n{LONG_JA}"
+    pages = _texts([(both, LONG_ZH)])
+    english, japanese = LONG_EN.split(". "), LONG_JA.split("。")
+    assert pages == [f"{english[0]}\n{japanese[0]}", f"{english[1][:-1]}\n{japanese[1]}"]
+    assert _texts([("See you there\nまたね", "回头见")]) == ["See you there\nまたね\n(回头见)"]
+    # 去掉原文就放得下的，不用翻页
+    middle = "a" * 60 + "\n" + "b" * 60
+    assert _texts([(middle, "原" * 40)]) == [middle]
+
+
+def test_bilingual_pages_when_there_is_nowhere_good_to_break():
+    pages = _texts([("a" * 120 + "\n" + "b" * 80, "c" * 20)])
+    assert len(pages) == 2
+    for page in pages:
+        first, second = page.split("\n")
+        assert set(first) == {"a"} and set(second) == {"b"}
+    assert "".join(pages).count("a") == 120 and "".join(pages).count("b") == 80
+
+
+def test_page_breaks_avoid_spelled_out_letters_and_small_kana():
+    from lcsay.paging import CLAUSE, HARD, SPACE, STOP, breaks
+
+    assert dict(breaks("Hi there. Bye, now"))[10] == STOP
+    assert dict(breaks("Hi there. Bye, now"))[15] == CLAUSE
+    assert dict(breaks("Hi there. Bye, now"))[3] == SPACE
+    assert dict(breaks("the V R C map"))[6] == HARD
+    assert 4 not in dict(breaks("pi 3.14159 ok"))                    # 小数点不是句号
+    word = "らーめんらーめんらーめんらーめん"
+    assert all(word[at] != "ー" for at, _cost in breaks(word)[1:-1])
+
+
+def test_the_leftover_page_is_filled_only_up_to_a_good_break():
+    short = ("Sure, that works for me", "可以，我没问题")
+    first, *rest = _texts([short, (LONG_EN, LONG_ZH)])
+    assert first.startswith("Sure, that works for me (可以，我没问题)\nWe went up to the lake")
+    assert first.endswith("covered in fog (我们日出前就爬到了湖边，整个山谷还盖着雾)")
+    assert len(rest) == 1 and rest[0].startswith("Next time you should come with us")
+
+
+def test_source_first_without_the_original_has_no_brackets(custom_template):
+    custom_template("{original}\\n({translation1}\\n{translation2})")
+    pages = _texts([(f"{LONG_EN}\n{LONG_JA}", LONG_ZH)], source_first=True)
+    assert len(pages) == 2 and not any("(" in page or ")" in page for page in pages)
+    short = _texts([("See you\nまたね", "回头见")], source_first=True)
+    assert short == ["回头见\n(See you\nまたね)"]
 
 
 def test_source_first_puts_the_translation_in_brackets():

@@ -25,7 +25,7 @@ class _ExclusiveServer(BlockingOSCUDPServer):
 
 
 class MuteListener:
-    """`on_mute(muted)` 在接收线程里回调，只在状态变化时调。打不开端口抛 OSError。
+    """`on_mute(muted)` 在接收线程里回调，收到一次调一次。打不开端口抛 OSError。
 
     `on_message(地址, 参数)`：收到的每一条（含静音状态）都原样给一份。
     """
@@ -36,7 +36,6 @@ class MuteListener:
         self.port = int(port)
         self.on_mute = on_mute
         self.on_message = on_message
-        self._last: bool | None = None
         dispatcher = Dispatcher()
         dispatcher.map(MUTE_ADDRESS, self._handle)
         if on_message is not None:
@@ -61,12 +60,8 @@ class MuteListener:
         self._pass_on(address, *args)
         if not args or not isinstance(args[0], (bool, int, float)):
             return
-        muted = bool(args[0])
-        if muted == self._last:                  # 换模型会重发一遍当前值
-            return
-        self._last = muted
         try:
-            self.on_mute(muted)
+            self.on_mute(bool(args[0]))
         except Exception as exc:                 # noqa: BLE001 - 回调出错不能打死接收线程
             log.info("处理静音状态失败：%s", exc)
 

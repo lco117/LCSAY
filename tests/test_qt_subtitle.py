@@ -13,7 +13,8 @@ from lcsay.i18n import current_language, set_language
 from lcsay.settings import Settings
 from lcsay.ui.context import AppContext
 from lcsay.ui.subtitle import APPEND_EVENT, SubtitleController, SubtitleStore, hold_for
-from lcsay.ui.subtitle_paint import Entry, SubtitleStyle, _blocks, height_for
+from lcsay.ui.subtitle_motion import SubtitleMotion
+from lcsay.ui.subtitle_paint import Entry, SubtitleStyle, _blocks, _unfinished, height_for
 from lcsay.ui.vr.speaker import VrSpeakerPanel
 
 
@@ -83,6 +84,50 @@ def test_store_shows_latest_lines_and_lets_them_expire():
     assert store.entries(True, 1, 6) == [Entry("三", "three")]
     clock.now += 7
     assert store.entries(False, 2, 6) == []
+
+
+def test_recalled_lines_come_back_for_a_while():
+    clock = Clock()
+    store = SubtitleStore(clock)
+    assert not store.recall()                                 # 还没有人说过话
+    for number in range(8):
+        say(store, f"line {number}", f"第 {number} 句")
+    clock.now += 60
+    assert store.entries(True, 2, 6) == []
+
+    assert store.recall()
+    back = store.entries(True, 2, 6)
+    assert [e.text for e in back] == [f"第 {n} 句" for n in range(3, 8)]
+    assert all(e.time for e in back)                          # 带时间，和新说的分得开
+    say(store, "new", "新的")
+    shown = store.entries(True, 2, 6)
+    assert [e.text for e in shown][-2:] == ["第 7 句", "新的"] and shown[-1].time == ""
+
+    clock.now += 21
+    assert store.entries(True, 2, 6) == [] and not store.recalling
+
+
+def test_recall_again_puts_them_away_and_keeps_what_is_current():
+    clock = Clock()
+    store = SubtitleStore(clock)
+    say(store, "old", "旧的")
+    clock.now += 60
+    store.entries(True, 3, 6)
+    say(store, "now", "现在")
+    assert store.recall() and len(store.entries(True, 3, 6)) == 2
+    assert store.recall()
+    assert [e.text for e in store.entries(True, 3, 6)] == ["现在"]
+
+
+def test_recall_works_after_listening_stopped():
+    clock = Clock()
+    store = SubtitleStore(clock)
+    say(store, "hello", "你好")
+    clock.now += 60
+    assert store.recall()
+    assert [e.text for e in store.entries(True, 3, 6, notes_only=True)] == ["你好"]
+    store.clear()
+    assert not store.recalling
 
 
 def test_translation_only_waits_before_falling_back_to_the_source():
@@ -446,6 +491,60 @@ def test_top_line_leaving_does_not_move_the_lines_below(qtbot):
     assert after[2] == before[2] and after[3] == before[3]
 
 
+def test_a_new_line_waits_for_the_old_one_to_move_away(qtbot):
+    """新的一句直接画在上一句还没让开的地方，两句字会叠成一团。"""
+    motion, style = SubtitleMotion(), SubtitleStyle(size=24)
+    first, second = Entry("第一句", key=1), Entry("第二句", key=2, live=True)
+    motion.retarget([first], 600, 300, style)
+    assert [alpha for _b, _r, alpha in motion.drawn()] == [1.0]      # 前面没有别的句子：直接显示
+    motion.retarget([first, second], 600, 300, style)
+    seen = []
+    for _ in range(80):
+        (_a, old, _x), (_b, new, alpha) = motion.drawn()
+        assert alpha < 0.3 or old.intersected(new).height() < new.height() / 2
+        seen.append(alpha)
+        motion.step(0.016)
+    assert seen == sorted(seen) and seen[0] == 0 and seen[-1] == 1.0
+    assert not motion.moving()
+
+
+def test_a_line_that_leaves_fades_instead_of_vanishing(qtbot):
+    motion, style = SubtitleMotion(), SubtitleStyle(size=24)
+    lines = [Entry(f"第{n}句", key=n) for n in range(1, 5)]
+    motion.retarget(lines[:3], 600, 300, style)
+    motion.retarget(lines[1:], 600, 300, style)
+    assert [b.key for b, _r in motion.shown()] == [2, 3, 4]          # 位置计算里已经没有它了
+    ghost = [(r.bottom(), a) for b, r, a in motion.drawn() if b.key == 1]
+    assert ghost and ghost[0][1] == 1.0 and motion.moving()
+    motion.step(0.03)
+    block, rect, alpha = motion.drawn()[0]
+    assert block.key == 1 and 0 < alpha < 1
+    assert rect.bottom() <= motion.drawn()[1][1].top()               # 被顶上去，不和下面的字叠
+    for _ in range(80):
+        motion.step(0.016)
+    assert [b.key for b, _r, _a in motion.drawn()] == [2, 3, 4] and not motion.moving()
+    motion.retarget([], 600, 300, style)                             # 整块收起来：什么都不留
+    assert motion.drawn() == [] and not motion.moving()
+
+
+def test_a_slow_first_frame_does_not_turn_the_slide_into_a_jump(qtbot):
+    """换了内容的第一帧要重画描边的字，常要几十毫秒；全算进下一步，一步就跨过去大半。"""
+    motion, style = SubtitleMotion(), SubtitleStyle(size=24)
+    a, b = Entry("第一句", key=1), Entry("第二句", key=2)
+    motion.retarget([a], 600, 300, style)
+    start = motion.shown()[0][1].top()
+    motion.retarget([a, b], 600, 300, style)
+    motion.step(0.5)
+    moved = start - motion.shown()[0][1].top()
+    assert 0 < moved < 0.4 * (start - motion.targets[0][1].top())
+
+
+def test_half_translation_loses_its_made_up_ending():
+    for raw, clean in (("你好。”", "你好"), ("他说：“好”", "他说：“好”"), ("就是……", "就是"),
+                       ('so."', "so"), ("“啊”。", "“啊”"), ("。", "")):
+        assert _unfinished(raw) == clean
+
+
 def test_a_line_that_grows_pushes_the_others_up_smoothly(qtbot):
     win = _window(qtbot)
     style = SubtitleStyle(size=24)
@@ -531,19 +630,20 @@ def test_cached_block_looks_the_same_as_drawing_it_directly(qtbot):
     """字幕动起来时每帧只贴缓存好的图；贴出来的样子要和直接画一样。"""
     from PySide6.QtGui import QImage, QPainter
 
-    from lcsay.ui.subtitle_paint import BlockCache, layout, paint_block
+    from lcsay.ui.subtitle_paint import BlockCache, TokenCache, layout, paint_block
 
     entries = [Entry("你好，这是一句测试用的字幕。", "Hello, a line for the test.", "甲", "#ffaa00",
                      "12:00:00", key=1)]
     style = SubtitleStyle(outline=5)
     (block, rect), = layout(entries, 800, 100, style)
-    rect = rect.translated(-rect.left() + 20, 0)         # 整数位置，两种画法才能逐像素比
+    # 整数位置，两种画法才能逐像素比
+    rect = rect.translated(-rect.left() + 20, round(rect.top()) - rect.top())
     direct, cached = (QImage(800, 120, QImage.Format.Format_ARGB32_Premultiplied) for _ in "ab")
     for image in (direct, cached):
         image.fill(0)
     painter = QPainter(direct)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    paint_block(painter, block, rect, style)
+    paint_block(painter, block, rect, style, TokenCache())
     painter.end()
     cache = BlockCache()
     painter = QPainter(cached)
@@ -561,23 +661,94 @@ def test_cached_block_looks_the_same_as_drawing_it_directly(qtbot):
     assert not cache._items
 
 
+def test_words_already_drawn_are_not_outlined_again(qtbot, monkeypatch):
+    """描边一行要好几毫秒；实时字幕每来几个字就重画，只有新出现的字才该重新描。"""
+    from lcsay.ui import subtitle_paint as paint
+
+    drawn: list[str] = []
+    real = paint._draw_path
+    monkeypatch.setattr(paint, "_draw_path", lambda painter, path, color, pen: (
+        drawn.append("描边" if pen else "填色"), real(painter, path, color, pen))[1])
+    cache, style = paint.BlockCache(), SubtitleStyle(outline=5, align="left")
+
+    def frame(text: str, guess: str = "") -> int:
+        drawn.clear()
+        entry = Entry("", text, guess=guess, guess_of="extra", key=1, live=True)
+        (block, _rect), = paint.layout([entry], 900, 100, style)
+        cache._render(block, style, 1.0)
+        return drawn.count("描边")
+
+    assert frame("we are") == 2
+    assert frame("we are") == 0
+    assert frame("we are going home") == 2
+    assert frame("我们回家") == 4
+
+
+def test_a_word_looks_the_same_from_the_cache(qtbot):
+    from PySide6.QtGui import QFont, QImage, QPainter
+
+    from lcsay.ui import subtitle_paint as paint
+
+    font, style = QFont(), SubtitleStyle(outline=4)
+    font.setPixelSize(24)
+    images = []
+    for tokens in (None, paint.TokenCache()):
+        image = QImage(200, 60, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(0)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        paint._paint_text(painter, 20, 40, "Hello", font, "#ffaa00", style, tokens)
+        painter.end()
+        images.append(image)
+    assert images[0] == images[1]
+
+
+def test_word_pictures_never_take_more_than_their_share(qtbot, monkeypatch):
+    from PySide6.QtGui import QFont, QImage, QPainter
+
+    from lcsay.ui import subtitle_paint as paint
+
+    monkeypatch.setattr(paint.TokenCache, "MAX_BYTES", 200_000)
+    font, style, tokens = QFont(), SubtitleStyle(outline=4), paint.TokenCache()
+    font.setPixelSize(72)
+    image = QImage(400, 100, QImage.Format.Format_ARGB32_Premultiplied)
+    painter = QPainter(image)
+    for number in range(20):
+        paint._paint_text(painter, 5, 80, f"word{number}", font, "#ffaa00", style, tokens)
+        held = sum(item[0].width() * item[0].height() * 4 for item in tokens._items.values())
+        assert tokens._bytes == held <= 200_000 + held / max(1, len(tokens._items))
+    painter.end()
+
+
+def test_how_a_line_is_cut_into_words():
+    from lcsay.ui.subtitle_paint import _tokens
+
+    assert _tokens("用 VRChat 玩。") == [(0, "用"), (2, "VRChat"), (9, "玩"), (10, "。")]
+    assert _tokens("don't stop") == [(0, "don't"), (6, "stop")]
+    assert _tokens("안녕 여러분") == [(0, "안"), (1, "녕"), (3, "여"), (4, "러"), (5, "분")]
+    assert _tokens("か\u3099") == [(0, "か\u3099")]          # 浊点跟着前一个字
+    assert _tokens("שלום") is None                             # 从右往左写的整行画
+    assert _tokens("  ") == []
+
+
 def test_cached_block_matches_direct_drawing_on_the_vr_double_scale_canvas(qtbot):
     """VR 里画布是 2 倍：缓存的图要按 2 倍像素存，贴上去和直接画逐像素一致。"""
     from PySide6.QtGui import QImage, QPainter
 
-    from lcsay.ui.subtitle_paint import BlockCache, layout, paint_block
+    from lcsay.ui.subtitle_paint import BlockCache, TokenCache, layout, paint_block
     from lcsay.ui.vr.speaker import RENDER_SCALE
 
     entries = [Entry("你好，这是一句测试用的字幕。", "Hello, a line for the test.", "甲", "#ffaa00",
                      "12:00:00", key=1)]
     style = SubtitleStyle(outline=5)
     (block, rect), = layout(entries, 800, 100, style)
-    rect = rect.translated(-rect.left() + 20, 0)
+    rect = rect.translated(-rect.left() + 20, round(rect.top()) - rect.top())
     size = (800 * RENDER_SCALE, 120 * RENDER_SCALE)
     direct, cached = (QImage(*size, QImage.Format.Format_RGBA8888_Premultiplied) for _ in "ab")
     for image in (direct, cached):
         image.fill(0)
-    for image, draw in ((direct, lambda p: paint_block(p, block, rect, style)),
+    for image, draw in ((direct, lambda p: paint_block(p, block, rect, style, TokenCache(),
+                                                         RENDER_SCALE)),
                         (cached, lambda p: BlockCache().draw(p, block, rect, style, RENDER_SCALE))):
         painter = QPainter(image)
         painter.scale(RENDER_SCALE, RENDER_SCALE)
@@ -595,3 +766,118 @@ def test_cached_block_matches_direct_drawing_on_the_vr_double_scale_canvas(qtbot
                        abs(one.blue() - two.blue()), abs(one.alpha() - two.alpha())) > 40:
                     bad += 1
     assert total > 500 and bad / total < 0.01
+
+
+def test_locked_subtitles_fade_while_the_mouse_points_at_them(qtbot):
+    """挡住打字框时把鼠标移过去就看得见；游戏锁住鼠标、鼠标停着不动时不淡。"""
+    from PySide6.QtCore import QPoint
+
+    from lcsay.ui.subtitle_dodge import FAINT, IDLE_S, Dodge
+
+    win = _window(qtbot)
+    win.render_entries([Entry("挡住了打字框", key=1)], SubtitleStyle(size=24), 70)
+    qtbot.wait(300)
+    on = win.geometry().topLeft() + win.shown_rects()[0].center().toPoint()
+    away = QPoint(on.x(), on.y() - 400)
+    mouse, clock = {"at": away, "free": True}, Clock()
+    dodge = Dodge(win, lambda: mouse["at"], lambda: mouse["free"], clock)
+    dodge.set_active(True)
+    dodge._timer.stop()
+
+    def look(**now):
+        mouse.update(now)
+        dodge.look()
+        return dodge.faint
+
+    assert not look()
+    assert look(at=on)
+    qtbot.waitUntil(lambda: win.windowOpacity() < FAINT + 0.05, timeout=2000)
+    assert not look(at=away)
+    qtbot.waitUntil(lambda: win.windowOpacity() > 0.95, timeout=2000)
+    assert not look(at=on, free=False)              # 游戏里转视角时鼠标是锁住的
+    assert look(at=on + QPoint(1, 0), free=True)
+    clock.now += IDLE_S + 1
+    assert not look()                               # 放着没动：恢复，免得一直看不清
+    assert look(at=on)
+    dodge.set_active(False)
+    assert win.windowOpacity() == 1.0
+
+
+def test_a_hidden_mouse_counts_unless_the_game_keeps_it_in_the_middle():
+    from lcsay.screen import _off_center
+
+    assert not _off_center((965, 545), (0, 0, 1920, 1080))      # 转视角：锁在窗口正中
+    assert _off_center((960, 900), (0, 0, 1920, 1080))          # 菜单里自己画箭头，但鼠标在动
+
+
+def test_fading_is_only_watched_while_locked_and_wanted(ctx):
+    s = ctx.settings
+    assert s.subtitle_dodge                         # 默认开
+    s.speaker_view, s.speaker_pin, s.subtitle_locked = "subtitle", True, True
+    show = SubtitleController(ctx)
+    show.store.feed.add_source("hello", 1)
+    show.store.feed.set_translation("你好", {"src": "hello", "line": 1})
+    show.refresh()
+    assert show.window.dodge._timer.isActive()
+    s.subtitle_dodge = False
+    show.sync()
+    assert not show.window.dodge._timer.isActive()
+    s.subtitle_dodge, s.subtitle_locked = True, False
+    show.sync()
+    assert not show.window.dodge._timer.isActive()
+    show.close()
+
+
+def test_a_plugin_note_shows_even_when_not_listening(ctx):
+    """插件给我看的一行：没在听也显示，带插件名，不抢对方那句的译文。"""
+    s = ctx.settings
+    s.speaker_view, s.speaker_pin, s.speaker_show_name = "subtitle", True, False
+    s.speaker_show_lang = False
+    show = SubtitleController(ctx)
+    show.store.feed.add_source("hello", 1)
+    show._on_event("plugin_note", {"who": "记一下", "text": "记下了：hello"})
+    show.store.feed.set_translation("你好", {"src": "hello", "line": 1})
+    both = [(e.speaker, e.text) for e in show._entries()]
+    assert both == [("", "你好"), ("记一下", "记下了：hello")]
+    ctx.speaker.on = False
+    assert [(e.speaker, e.text) for e in show._entries()] == [("记一下", "记下了：hello")]
+    show.close()
+
+
+def test_fancy_letters_do_not_shift_or_eat_the_words_after_them(qtbot, monkeypatch):
+    """花体名字、表情在 Qt 里占两格：折行时吞过后面的字，按词画的小图会挤到前面去。"""
+    from PySide6.QtGui import QImage, QPainter
+
+    from lcsay.ui import subtitle_paint as paint
+
+    style = SubtitleStyle()
+    font = paint._font(40, style.family)
+    text = "🎤🎤 𝓛𝓾𝓷𝓪 says hello to everyone in the world 你好你好你好"
+    monkeypatch.setattr(paint, "MAX_WRAP", 99)           # 字体宽的机器上不止三行
+    lines = paint._break_lines(text, font, 400)
+    assert len(lines) > 1 and "".join(line for line, _at in lines).replace(" ", "") == (
+        text.replace(" ", ""))
+    assert all(text[at:at + len(line)] == line for line, at in lines)
+
+    fancy = "𝓛𝓾𝓷𝓪 hello 你好"
+
+    def right_edge():
+        image = QImage(1400, 80, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(0)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        paint._paint_text(painter, 20, 55, fancy, font, "#ffffff", style, paint.TokenCache())
+        painter.end()
+        return max(x for x in range(1400)
+                   if any(image.pixelColor(x, y).alpha() > 128 for y in range(80)))
+
+    # 和量出来的宽度对得上（留出描边和字两边的空）；少换算四格，最后的字会往前挤掉几十像素
+    assert abs(right_edge() - 20 - paint._width(font, fancy)) <= 12
+
+
+def test_positions_between_python_and_qt():
+    from lcsay.ui.text_units import to_index, to_units
+
+    text = "a𝓛b🎤c你"
+    assert [to_units(text, i) for i in range(len(text) + 1)] == [0, 1, 3, 4, 6, 7, 8]
+    assert all(to_index(text, to_units(text, i)) == i for i in range(len(text) + 1))

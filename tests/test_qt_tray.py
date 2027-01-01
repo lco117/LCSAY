@@ -84,12 +84,13 @@ def test_menu_labels_and_actions(setup, monkeypatch):
     monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", staticmethod(lambda: True))
     tray.start()
     labels = [a.text() for k, a in tray.actions.items() if k != "toggle"]
-    assert labels == ["显示窗口", "打字说话", "扬声器通道", "同声传译", "译译", "退出"]
+    assert labels == ["显示窗口", "打字说话", "边说边粘贴到当前窗口",
+                      "扬声器通道", "同声传译", "译译", "退出"]
     events: list[str] = []
     ctx.bridge.engine_event.connect(lambda name, _p: events.append(name))
     for action in tray.actions.values():
         action.trigger()
-    assert events == ["toggle", "quick_input", "toggle_speaker", "tts_toggle"]
+    assert events == ["toggle", "quick_input", "dictation_toggle", "toggle_speaker", "tts_toggle"]
     assert calls == ["show", "quit"]
     assert ctx.settings.pet_enabled                  # 托盘里点一下就打开桌宠
     tray._on_activated(QSystemTrayIcon.ActivationReason.Trigger)

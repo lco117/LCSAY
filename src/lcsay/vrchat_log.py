@@ -10,11 +10,12 @@ from __future__ import annotations
 import logging
 import os
 import re
+import sys
 import threading
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 log = logging.getLogger("vrchat_log")
@@ -28,6 +29,9 @@ NAME_MAX = 40
 WORLD_MAX = 60
 #: 到达房间后这么多秒内冒出来的人算「本来就在」，不算新加入
 SETTLE_S = 5.0
+#: 有人进出以后，过了这么多秒才开口的话，才按「只剩我们两个」算：日志的时间只记到秒，
+#: 刚走的人最后一句也还在路上
+ONLY_AFTER_S = 1.5
 MAX_EVENTS = 2000
 
 #: 只认行首时间戳后面紧跟的 [Behaviour] 行：别的内容里夹着同样的字不算
@@ -40,6 +44,10 @@ _ENTER = "Entering Room: "
 
 
 def log_dir() -> Path:
+    if sys.platform == "linux":
+        from .linux.paths import vrchat_log_dir
+
+        return vrchat_log_dir()
     base = os.environ.get("USERPROFILE") or str(Path.home())
     return Path(base) / "AppData" / "LocalLow" / "VRChat" / "VRChat"
 
@@ -50,6 +58,15 @@ class Room:
     players: tuple[str, ...] = ()       # 不含自己，按名字排好
     arrived_at: float = 0.0             # 真正进到房间的时刻；还在加载为 0
     present: int = 0                    # 进房时本来就在的人数
+    changed_at: float = field(default=0.0, compare=False)      # 上次有别人进出的时刻
+
+    def only(self, began: float) -> str:
+        """从 `began` 到现在，房间里一直只有我和另一个人：返回他的名字，不是就返回空串。
+
+        刚走的人说的「拜拜」常在他走了以后才定稿，不能算到留下的那个人头上。"""
+        steady = max(self.arrived_at, self.changed_at) + ONLY_AFTER_S
+        alone = self.arrived_at > 0 and len(self.players) == 1 and began >= steady
+        return self.players[0] if alone else ""
 
 
 #: (时刻, "join" / "leave", 名字)
@@ -78,13 +95,13 @@ class RoomState:
     def reset(self) -> None:
         self.world = ""
         self.me = ""
-        self.arrived_at = 0.0
+        self.arrived_at = self.changed_at = 0.0
         self.present = 0
         self._players: dict[str, str] = {}      # usr id（没有就用名字）-> 名字
 
     def _leave_room(self) -> None:
         self.world = ""
-        self.arrived_at = 0.0
+        self.arrived_at = self.changed_at = 0.0
         self.present = 0
         self._players.clear()
 
@@ -109,14 +126,15 @@ class RoomState:
                 new = key not in self._players
                 self._players[key] = short
                 if self.arrived_at:
-                    at = _stamp(found["ts"])
+                    at = self.changed_at = _stamp(found["ts"])
                     if at - self.arrived_at <= SETTLE_S:
                         self.present = len(self._others())
                     elif new and short != self.me:
                         self.events.append((at, "join", short))
             # 自己退房时日志会把所有人再报一遍离开：名单已清空，pop 不到就不记
             elif self._players.pop(key, None) and self.arrived_at and short != self.me:
-                self.events.append((_stamp(found["ts"]), "leave", short))
+                self.changed_at = _stamp(found["ts"])
+                self.events.append((self.changed_at, "leave", short))
         elif local := _LOCAL.match(body):
             self.me = local["name"].strip()[:NAME_MAX]
             if self.world and not self.arrived_at:
@@ -128,14 +146,27 @@ class RoomState:
 
     def room(self) -> Room:
         return Room(self.world, tuple(sorted(self._others(), key=str.casefold)),
-                    self.arrived_at, self.present)
+                    self.arrived_at, self.present, self.changed_at)
+
+
+def game_running() -> bool:
+    """VRChat 还开着没有。"""
+    if sys.platform == "linux":
+        from .linux.process import process_table
+
+        return "vrchat.exe" in process_table().values()
+    if sys.platform != "win32":
+        return False
+    from .audio_process import pids_of
+
+    return bool(pids_of("VRChat.exe"))
 
 
 class LogTail:
     """跟着最新的一份日志读；换了新文件或文件变短就从头来。"""
 
-    def __init__(self, folder: Path) -> None:
-        self.folder = folder
+    def __init__(self, folder: Path, running: Callable[[], bool] = game_running) -> None:
+        self.folder, self._running = folder, running
         self.state = RoomState()
         self.path: Path | None = None
         self._offset = 0
@@ -173,7 +204,9 @@ class LogTail:
                         self.state.feed(raw[:MAX_LINE].decode("utf-8", "replace"))
 
     def room(self, now: float | None = None) -> Room:
-        if self.path is None or (time.time() if now is None else now) - self._mtime > STALE_S:
+        quiet = (time.time() if now is None else now) - self._mtime
+        # 房间里人少又安静时，日志本来就能好几分钟不动：游戏还开着就不算退出
+        if self.path is None or (quiet > STALE_S and not self._running()):
             return Room()
         return self.state.room()
 

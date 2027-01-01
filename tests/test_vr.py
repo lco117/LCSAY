@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import sys
 from pathlib import Path
 
 import pytest
@@ -254,12 +255,14 @@ def test_shortcut_settings_round_trip_and_bad_values():
 # ---------- 检测与清单 ----------
 def test_find_server():
     assert host.find_server({1: "steam.exe", 7: "vrserver.exe"}) == 7
+    assert host.find_server({1: "steam", 9: "vrserver"}) == 9
     assert host.find_server({1: "steam.exe"}) is None
 
 
 @pytest.mark.parametrize(("pid", "mine", "theirs", "expected"), [
     (None, False, None, host.ABSENT), (5, False, True, host.ELEVATED),
     (5, True, True, host.READY), (5, False, False, host.READY), (5, False, None, host.READY)])
+@pytest.mark.skipif(sys.platform != "win32", reason="VR 只在 Windows 上有")
 def test_server_state(monkeypatch, pid, mine, theirs, expected):
     monkeypatch.setattr(host, "find_server", lambda: pid)
     monkeypatch.setattr(host, "self_elevated", lambda: mine)
@@ -321,6 +324,9 @@ class FakeBackend:
 
     def poses(self):
         return HEAD, self.hands
+
+    def frame_head(self):
+        return self.poses()[0]
 
     def buttons(self):
         return {hand: ({"trigger"} if self.pressed.get(hand) else set())
@@ -415,6 +421,9 @@ class FakeUploader:
     def __init__(self, adapter_index=0):
         self.log: list[str] = []
         self.device = 5
+
+    def make_current(self):
+        pass
 
     def read_view(self, view):
         import numpy as np
@@ -591,6 +600,29 @@ def test_bar_follows_recording(rig):
     rig.vr.bar.on_state({"phase": "ready"})
     rig.vr.frame()
     assert ("visible", 1, False) in rig.backend.calls
+
+
+def test_bar_leaves_after_a_long_silence_like_the_desktop_one(rig):
+    """「很久没有新的文字就收起悬浮条」在头显里也算数。"""
+    rig.ctx.settings.overlay_autohide, rig.ctx.settings.overlay_autohide_s = True, 30
+    bar = rig.vr.bar
+
+    def after(seconds: float) -> bool:
+        rig.now += seconds
+        bar.on_state({"phase": "recording", "level": 0.2})
+        return bar.visible
+
+    assert after(0) and after(29) and not after(2)
+    bar._on_event("caption", {"stable": "", "tentative": "你好"})
+    assert after(0.1) and after(29)
+    bar._on_event("caption", {"stable": "", "tentative": "你好"})     # 杂音让同一句又认了一遍
+    assert not after(2)
+    bar._on_event("caption", {"stable": "", "tentative": "你好"})
+    assert not after(0.1)
+    bar._on_event("published", {"src": "a", "dst": "b"})      # 关了实时字幕的人只有这里才出字
+    assert after(0.1) and not after(31)
+    rig.ctx.settings.overlay_autohide = False
+    assert after(0.1) and after(9999)
 
 
 def test_bar_image_has_transparent_corners(rig):
@@ -1298,6 +1330,106 @@ def test_wall_is_located_from_the_two_eyes(plane):
     boxes = [(320, y, 1280, y + 100) for y in (400, 720, 1040)]
     samples = depth.sample_depths(left, right, (-1.0, 1.0, -1.0, 1.0), boxes, 0.063)
     assert depth.fit_plane(samples) == pytest.approx(plane, abs=0.04)
+
+
+def test_texts_on_different_walls_are_split():
+    """左边一块近的、右边一块远的：各算各的，没比对上的跟着最近的那段。"""
+    from lcsay.vr import depth
+
+    near, far = 1 / 1.2, 1 / 4.0
+    spots = (0.0, 0.1, 0.2, 0.3)
+    left = [[(tx - 0.6, ty, near) for tx in spots] for ty in (0.2, 0.0)]
+    right = [[(tx + 0.3, ty, far) for tx in spots] for ty in (0.2, 0.0)]
+    centers = [(100.0, 100.0), (100.0, 200.0), (500.0, 100.0), (500.0, 200.0), (520.0, 260.0)]
+    planes, owners = depth.split_planes([*left, *right, []], centers)
+    assert len(planes) == 2 and owners[0] == owners[1] != owners[2] == owners[3] == owners[4]
+    assert planes[owners[0]] == pytest.approx((0.0, 0.0, near), abs=0.01)
+    assert planes[owners[2]] == pytest.approx((0.0, 0.0, far), abs=0.01)
+
+
+def test_one_slanted_wall_stays_whole():
+    from lcsay.vr import depth
+
+    a, b, c = 0.15, -0.05, 0.4
+    boxes = [[(tx + dx, ty, a * (tx + dx) + b * ty + c) for dx in (0.0, 0.1, 0.2)]
+             for tx in (-0.6, 0.3) for ty in (-0.4, 0.0, 0.4)]
+    planes, owners = depth.split_planes(boxes, [(0.0, 0.0)] * 6)
+    assert owners == [0] * 6 and planes[0] == pytest.approx((a, b, c), abs=1e-3)
+    assert depth.split_planes([[], []], [(0.0, 0.0)] * 2) == ([], [-1, -1])
+
+
+def _home(x, y, w, h, text="译文", quad=None):
+    from lcsay.ui.vr import ocr as vr_ocr
+
+    return vr_ocr.home_card(vr_ocr.Block(x, y, w, h, "src", text, True, quad=quad), 800, 600, None)
+
+
+def test_long_translations_do_not_cover_each_other(qtbot):
+    from PySide6.QtGui import QImage, QPainter
+
+    from lcsay.ui.vr import ocr as vr_ocr
+
+    text = "这是一段比原文长得多的译文，原来那点地方无论如何也写不下它"
+    image = QImage(800, 600, QImage.Format.Format_RGBA8888)
+    painter = QPainter(image)
+    homes = [_home(0.3, 0.4 + i * 0.05, 0.12, 0.03, text) for i in range(3)]
+    cards = [vr_ocr.fit_card(painter, home, 12) for home in homes]
+    painter.end()
+    assert cards[0].h > homes[0].h and cards[0].cx == homes[0].cx    # 以原文为中心放大
+    assert vr_ocr._overlap(cards[0], cards[1]) is not None
+    vr_ocr.spread_cards(cards, 800, 600)
+    assert all(vr_ocr._overlap(a, b) is None for i, a in enumerate(cards) for b in cards[i + 1:])
+    assert [c.cy for c in cards] == sorted(c.cy for c in cards)
+    assert all(c.pad <= c.cy - c.h / 2 and c.cy + c.h / 2 <= 600 for c in cards)
+
+
+def test_vertical_strip_is_widened(qtbot):
+    from PySide6.QtGui import QImage, QPainter
+
+    from lcsay.ui.vr import ocr as vr_ocr
+
+    image = QImage(800, 600, QImage.Format.Format_RGBA8888)     # 要留着：先于画笔回收会崩
+    painter = QPainter(image)
+    home = _home(0.5, 0.2, 0.03, 0.4, "竖着的招牌翻译出来是横着写的一句话，字数也比原来多")
+    card = vr_ocr.fit_card(painter, home, 12)
+    painter.end()
+    assert home.w * 1.5 < card.w <= home.h and (card.cx, card.cy) == (home.cx, home.cy)
+
+
+def test_slanted_source_gets_slanted_translation():
+    turn = math.radians(20)
+    cos, sin = math.cos(turn), math.sin(turn)
+    quad = tuple(((400 + s * cos - t * sin) / 800, (300 + s * sin + t * cos) / 600)
+                 for s, t in ((-150, -15), (150, -15), (150, 15), (-150, 15)))
+    card = _home(0.3, 0.3, 0.4, 0.4, quad=quad)
+    assert math.degrees(card.angle) == pytest.approx(20)
+    assert (card.w, card.h, card.cx, card.cy) == pytest.approx((300, 30, 400, 300))
+
+
+def test_each_wall_gets_its_own_board(rig):
+    from lcsay.ui.vr import ocr as vr_ocr
+    from lcsay.vr.openvr_api import RESULT_KEY
+
+    rig.vr.start()
+    backend, ocr = rig.backend, rig.vr.ocr
+    eye, tangents = backend.left_eye()
+    ocr._shot = geometry.EyeShot.from_poses(HEAD, eye, tangents)
+    ocr._corners = [(0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8)]
+    ocr._source_size, ocr.state = (600, 600), vr_ocr.SHOWING
+    ocr.blocks = [vr_ocr.Block(0.1, 0.1, 0.2, 0.05, "a", "近", True),
+                  vr_ocr.Block(0.6, 0.6, 0.2, 0.05, "b", "远")]
+    ocr._planes, ocr._owners = [(0.0, 0.0, 1.0), (0.0, 0.0, 0.25)], [0, 1]
+    ocr._layout()
+    first, second = backend.keys[RESULT_KEY], backend.keys[f"{RESULT_KEY}1"]
+    assert [round(HEAD[2][3] - b.matrix[2][3], 2) for b in ocr._boards] == [1.0, 4.0]
+    assert ("visible", first, True) in backend.calls
+    assert ("visible", second, True) not in backend.calls      # 远的还没译好：露着原文
+    ocr.blocks[1].done, ocr.blocks[1].translation = True, "远"
+    ocr._draw_result()
+    assert ("visible", second, True) in backend.calls
+    backend.calls.clear()
+    ocr._reset()
+    assert {("visible", first, False), ("visible", second, False)} <= set(backend.calls)
 
 
 def test_surface_panel_sits_on_the_wall():

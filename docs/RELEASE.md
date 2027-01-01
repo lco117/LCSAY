@@ -127,6 +127,10 @@ npx wrangler d1 execute LCSAY --remote --command "INSERT INTO blocked_tags(tag,r
 
 ### ModelScope 镜像（已上线）
 
+小模型和 Cohere 2 Nano 另有三个仓库，用 `scripts/upload_modelscope_bundles.py` 传：
+`aawdawd/lcsay-tts`（本机小模型朗读）、`aawdawd/lcsay-speaker-models`（说话人识别）、
+`aawdawd/cohere-transcribe-2.0-nano-gguf`。换了文件要先传再发版。
+
 仓库：**https://www.modelscope.cn/models/aawdawd/Qwen3-ASR-0.6B-gguf**（public，
 `License: apache-2.0`，`Visibility: 5`）。里面 5 个文件：GGUF 850,423,456 字节 +
 `README.md` / `ATTRIBUTION.md` / `LICENSE` / `NOTICE`，commit 说明写的是

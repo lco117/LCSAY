@@ -103,6 +103,28 @@ def test_speaker_suppression_and_stop():
     service._ensure_route()
 
 
+def test_small_model_steps_aside_when_it_cannot_read_the_line():
+    said: list[str] = []
+    small = SimpleNamespace(close=lambda: None, stream=lambda text, lang, voice, _rate: (
+        said.append(f"{lang}/{voice}:{text}") or iter([(np.ones(48000, np.float32), 24000)])))
+    service = make(tts_engine="local", tts_target_lang="zh", tts_zh_voice="linxi")
+    service._small = small
+    local: list[str] = []
+    service._voices = lambda: [SimpleNamespace(id="v", lang="zh-CN", name="v")]
+    service._synth = lambda text, *_a: local.append(text) or (np.ones(800, np.float32), 16000)
+    service._ensure_route()
+    service._speak("你好", service._generation)
+    service._speak("我在 VRChat 里", service._generation)
+    service.cfg.tts_target_lang = "yue"                       # 不会说：直接用系统语音
+    service._speak("早晨", service._generation)
+    assert said == ["zh/linxi:你好"] and local == ["我在 VRChat 里", "早晨"]
+    assert "tts_fallback" not in names(service)
+    service.cfg.tts_target_lang = "zh"
+    service._voices = lambda: []                              # 没有系统语音：硬念也比不出声好
+    service._speak("我在 VRChat 里", service._generation)
+    assert len(said) == 2
+
+
 def test_speaking_online_and_local():
     service = make(tts_engine="edge", tts_target_lang="ja")
     service._ensure_route()
@@ -137,7 +159,7 @@ def test_online_without_a_voice(monkeypatch):
     monkeypatch.setattr(tts_online, "edge_voice_for", lambda *_a: "")
     service = make()
     with pytest.raises(RuntimeError):
-        service._online("edge", "x")
+        service._stream("edge", "x")
 
 
 @pytest.mark.parametrize("has_mic", [True, False])

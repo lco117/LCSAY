@@ -198,6 +198,9 @@ def test_ocr_once(eng, ocr, monkeypatch):
     ocr.result = SimpleNamespace(text=" a ", blocks=[(block, "a"), (block, " ")])
     out = eng.ocr_once(frame=np.zeros((2, 2)))
     assert out["text"] == "a" and out["blocks"] == [{"text": "a", "x": 1, "y": 2, "w": 3, "h": 4}]
+    block.quad = ((1, 2), (4, 3), (3, 6), (0, 5))
+    assert eng.ocr_once(frame=np.zeros((2, 2)))["blocks"][0]["quad"] == [[1, 2], [4, 3], [3, 6],
+                                                                       [0, 5]]
     monkeypatch.setattr("lcsay.screen.grab", lambda _r: None)
     assert "没有拿到" in eng.ocr_once(region=[0, 0, 1, 1])["error"]
     monkeypatch.setattr("lcsay.screen.grab", boom)
@@ -337,9 +340,13 @@ def test_begin_end_cancel_toggle(recording):
 
 def test_begin_reports_mic_failure(recording):
     Mic.fail = True
+    recording.cfg.live_caption = True
     with pytest.raises(EngineError, match="busy"):
         recording.begin()
     assert recording.phase == PHASE_ERROR and recording.mic_error
+    assert recording._stream is None and not recording._caption.active      # 识别线程也收了
+    recording.asr = SimpleNamespace(close=lambda: None)
+    assert recording.unload_if_idle() and recording.asr is None     # 停在「出错」也照样闲置卸载
 
 
 def test_recording_seconds_without_start(eng):
@@ -495,8 +502,14 @@ def test_speaker_live_caption(speaker):
 def test_speaker_vad_load_failure_and_stream_failure(speaker, monkeypatch):
     monkeypatch.setattr(speaker, "_ensure_speaker_vad", boom)
     Loop.fail = True
+    stopped: list = []
+    speaker.rolling.stop = lambda: stopped.append(1)
     assert not speaker.begin_speaker()["ok"]
-    speaker.end_speaker()
+    assert stopped and speaker._speaker_rolling is None         # 识别线程不能留着
+    assert speaker.state()["speaker"]["phase"] == "error"
+    speaker.phase = PHASE_READY
+    speaker.asr = SimpleNamespace(close=lambda: None)
+    assert speaker.unload_if_idle() and speaker.asr is None     # 闲置卸载照常
 
 
 def test_speaker_loads_model_when_needed(speaker, monkeypatch):
@@ -856,6 +869,11 @@ def test_typing_indicator(chat):
     chat.set_typing(True)
     chat.set_typing(True)
     assert chat.sender.log.count(("typing", True)) == 1
+    chat._typing_at -= 5
+    chat.set_typing(True)                                   # 还在打：过一会儿再报一次
+    assert chat.sender.log.count(("typing", True)) == 2
+    chat._typing(False)                                     # 说的那句翻完了，打字框里还没打完
+    assert chat._typing_lit and ("typing", False) not in chat.sender.log
     chat.sender.typing = boom
     chat.set_typing(False)
     chat._typing_lit = False

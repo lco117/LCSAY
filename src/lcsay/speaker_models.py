@@ -24,6 +24,9 @@ from .paths import model_home, models_dir, require_model_home
 
 log = logging.getLogger("speaker_models")
 
+#: 我们自己的魔搭镜像，文件名和 GitHub 上的一样；下不动再走 GitHub
+MODELSCOPE_API = ("https://modelscope.cn/api/v1/models/aawdawd/lcsay-speaker-models/repo"
+                  "?Revision=master&FilePath={name}")
 _BASE = "https://github.com/k2-fsa/sherpa-onnx/releases/download"
 
 EMBED_URL = (f"{_BASE}/speaker-recongition-models/"
@@ -40,6 +43,10 @@ SEG_SIZE = 5_992_913
 SEG_SHA256 = "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079"
 
 TOTAL_BYTES = EMBED_SIZE + SEG_ARCHIVE_SIZE
+
+
+def routes(url: str) -> list[str]:
+    return [MODELSCOPE_API.format(name=url.rsplit("/", 1)[1]), *github_routes(url)]
 
 
 def speaker_dir() -> Path:
@@ -123,7 +130,7 @@ def download_segmentation(progress: Callable[[int, int], None] | None = None,
         if segmentation_installed():
             return
         archive = speaker_dir() / "segmentation.tar.bz2"
-        download_file(github_routes(SEG_URL), archive, size=SEG_ARCHIVE_SIZE,
+        download_file(routes(SEG_URL), archive, size=SEG_ARCHIVE_SIZE,
                       sha256=SEG_ARCHIVE_SHA256, progress=progress, cancel=cancel)
         try:
             extract_member(archive, SEG_MEMBER, segmentation_path(), SEG_SIZE, SEG_SHA256)
@@ -179,7 +186,7 @@ def download(progress: Callable[[int, int], None] | None = None,
 
     require_model_home("speaker")
     if not _present(embed_path(model.id), model.size):
-        download_file(github_routes(model.url), embed_path(model.id), size=model.size,
+        download_file(routes(model.url), embed_path(model.id), size=model.size,
                       sha256=model.sha256, progress=report(0), cancel=cancel)
     download_segmentation(report(model.size), cancel)
     if progress is not None:

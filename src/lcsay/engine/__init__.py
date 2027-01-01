@@ -33,6 +33,7 @@ from ..audio import (
 from ..bubble_edit import BubbleEdit
 from ..chime import Chime
 from ..dictation import Dictation
+from ..follow_lang import LangFollower
 from ..i18n import tr
 from ..incr import IncrementalTranslator
 from ..journal import Journal
@@ -46,6 +47,7 @@ from ..partial import PartialTranslator
 from ..playback import Player
 from ..plugin_services import PluginServices
 from ..plugins import PluginHost
+from ..quiet import NewText
 from ..router import ChannelRouter
 from ..spatial import NEAR, NEAR_DB, SpatialInfo, SpatialTracker, SteadyPan
 from ..stats import Stats
@@ -74,7 +76,7 @@ from ._common import (
     REDECODE_TRIES,
     REDECODE_WAIT_S,
     EngineError,
-    _lifecycle,
+    _urgent,
     log,
     new_stream,
     rolling_config,
@@ -160,6 +162,7 @@ class Engine(
             on_speech_failed=lambda: self.emit(
                 "tts_error", {"message": tr("这句没翻出来，没有朗读")}),
             on_skipped=lambda: self.emit("info", {"message": tr("按规则，这句没有发送")}),
+            above=lambda: self.board_above,
         )
         #: 朗读麦克风那句的译文（开关关着时什么都不做）
         self.tts = TtsService(settings_provider, emit=self.emit)
@@ -172,7 +175,8 @@ class Engine(
             notify=lambda m: self.emit("info", {"message": m}),
             enabled=lambda: {x.strip() for x in str(
                 getattr(self.settings(), "plugins_enabled", "")).split(",") if x.strip()},
-            services=PluginServices(self))
+            services=PluginServices(self),
+            media_from=lambda: str(self.settings().board_player))
         self._history = HistoryLog()
         #: 会话记录与说话人识别（后台线程）；回放时扬声器通道会静音
         self.journal = Journal(settings_provider, emit=self._on_journal, transcribe=self._redecode)
@@ -189,6 +193,7 @@ class Engine(
         self._load_lock = threading.Lock()
         self._loader_lock = threading.Lock()   # 同一时间只有一个线程在加载模型
         self._life_lock = threading.RLock()    # 开始 / 停止 / 卸载互斥
+        self._finishing: list[Any] = []        # 正等着最后一句定稿的实时识别
         self._last_audio_at = 0.0
         self._shared_vad: SharedVad | None = None
         self._stream: MicStream | None = None
@@ -231,12 +236,14 @@ class Engine(
         self._spatial = SpatialTracker()
         self._turn_model: TurnEndModel | None = None    # 听语气断句的模型，两个通道共用
         self._turn_lock = threading.Lock()
+        self._follower = LangFollower()         # 对方在说什么语言
         self._name_view = GameView()
         self._name_blind = 0                    # 连着几次没拿到要看名牌的那扇窗口的画面
         self._names = NameWatch(self._name_engine, self._name_roster, self.emit,
                                 self._name_frame, release=self._name_view.close,
                                 every=lambda: float(self.settings().spatial_name_every_s),
-                                named=lambda *got: self.journal.tag(*got))
+                                named=lambda *got: self.journal.tag(*got),
+                                smallest=lambda: self.settings().spatial_name_min_pct / 100.0)
         self._recorded: tuple[str, ...] | None = None   # 放录像时的名单
         self._name_failed = False
         self._name_ocr = None
@@ -255,7 +262,13 @@ class Engine(
         self._session_pairs: list[tuple[str, str]] = []   # 本次会话（begin→end）我说的话
         self._take = 0                    # 每次开始录音加一
         self._paste_pending = False       # 上一段还在等发送队列排空后粘贴
-        self._dictation = Dictation(lambda: int(self.settings().clipboard_paste_delay_ms))
+        self._dictation = Dictation(
+            lambda: int(self.settings().clipboard_paste_delay_ms),
+            enabled=lambda: bool(self.settings().dictation_paste),
+            pinned=lambda: bool(self.settings().dictation_same_window),
+            on_away=lambda away: self.emit("dictation_away", {"away": away}))
+        self._heard = NewText(time.monotonic())     # 我这边最后一次出新字
+        self._unattended = False          # 这次录音是按一下开始的：忘了按停就一直录着
         self._mic_fail_at = float("-inf")
         self.duration = 0.0
         # 空段丢弃：判定在 _trim 里，裁剪动作在 _trim_feed 里。只在 ptt 模式生效 ——
@@ -265,7 +278,10 @@ class Engine(
         self._trimmed_s = 0.0
         self._block_s = 0.0
         # chatbox「正在输入」：ASR 一出字就点亮，翻译队列排空后熄灭
-        self._typing_lit = False
+        self.board_above = ""                          # 说话时也留着的看板，现在是这几行
+        self._stacked = ""                             # 气泡里那句话上面放的看板；空 = 没放
+        self._typing_lit = self._typing_box = False     # 提示亮着；打字框里正在打
+        self._typing_at = 0.0
         self._repeat_lock = threading.Lock()      # 同一时间只重发一轮气泡
         self._edit: BubbleEdit | None = None
         self._screen = ("", 0.0)           # 气泡里上一条正式消息与发出的时刻
@@ -339,7 +355,7 @@ class Engine(
             return 0.0
         return round(max(0.0, time.time() - self._t0), 1)
 
-    @_lifecycle
+    @_urgent
     def close(self) -> None:
         """退出：先停掉所有采集与子进程，最后才释放识别模型。"""
         try:
@@ -354,7 +370,7 @@ class Engine(
         self._partial.stop()
         self.cancel()
         if self._speaker_stream is not None or self._speaker_rolling is not None:
-            self.end_speaker()
+            self.end_speaker(wait=False)
         if self._ocr_watcher is not None:
             self.stop_ocr()
         try:

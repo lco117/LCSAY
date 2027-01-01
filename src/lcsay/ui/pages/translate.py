@@ -115,6 +115,12 @@ class TranslatePage(Page):
         self._remote_rows += self._fallback_rows
 
         start = form.grid.count()
+        form.check("translate_context", "翻译时参考前几句")
+        form.hint("把同一声道刚说过的几句一起给模型看，「它」「那个」和省掉的主语翻得更准。",
+                  more="最多带一分钟内的前 3 句和译文，都是已经发给过这个引擎的。只对大模型翻译有效：默认引擎、本地模型和 OpenAI 兼容端点。按量收费的接口会多算一点输入的费用。")  # noqa: E501
+        self._context_rows = form.widgets_since(start)
+
+        start = form.grid.count()
         self.speed_btn = QPushButton(tr("测速：哪个端点最快"), card)
         self.speed_btn.clicked.connect(self._speed_test)
         self.speed_label = QLabel("", card)
@@ -143,6 +149,9 @@ class TranslatePage(Page):
         add_lang.clicked.connect(self._add_custom_language)
         form.add_row("源语言 → 目标语言",
                      hbox(self.source_combo, QLabel("→"), self.target_combo, 10, add_lang, -1))
+        form.check("follow_lang", "气泡语言跟着对方换")
+        form.hint("听扬声器通道里对方说什么语言，换了就把目标语言也换过去，并在悬浮条上说一声。",
+                  more="要开着扬声器通道。最近 5 句外语里至少 4 句是同一种才换，说你自己语言的人不算。你自己改过目标语言后会一直保持，直到对方换了语言或你换了房间。")  # noqa: E501
         self.second_switch = form.check("second_lang_enabled", "气泡同时发第二种语言",
                                         on_change=self._on_second_toggled)
         start = form.grid.count()
@@ -396,6 +405,8 @@ class TranslatePage(Page):
                 widget.setVisible(not local and engine == name)
         for widget in self._fallback_rows:
             widget.setVisible(not local and engine == ENGINE_INDEX)
+        for widget in self._context_rows:
+            widget.setVisible(local or engine not in SERVICE_ENGINES)
         for widget in self._local_rows:
             widget.setVisible(local)
         self.mt_progress_text.setVisible(local and bool(self.mt_progress_text.text()))

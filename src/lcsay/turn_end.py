@@ -21,7 +21,9 @@ FILE = "smart-turn-v3.2-cpu.onnx"
 SIZE = 8_679_182
 SHA256 = "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f"
 _PATH = f"pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/{FILE}"
-URLS = (f"https://huggingface.co/{_PATH}", f"https://hf-mirror.com/{_PATH}")
+URLS = ("https://modelscope.cn/api/v1/models/pipecat-ai/smart-turn-v3/repo"
+        f"?Revision=master&FilePath={FILE}",
+        f"https://huggingface.co/{_PATH}", f"https://hf-mirror.com/{_PATH}")
 
 WINDOW_S = 8
 WINDOW_SAMPLES = WINDOW_S * SAMPLE_RATE

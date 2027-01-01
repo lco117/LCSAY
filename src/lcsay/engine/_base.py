@@ -16,6 +16,7 @@ from ..audio import (
 from ..bubble_edit import BubbleEdit
 from ..chime import Chime
 from ..dictation import Dictation
+from ..follow_lang import LangFollower
 from ..incr import IncrementalTranslator
 from ..journal import Journal
 from ..live_speaker import LiveSpeaker
@@ -26,6 +27,7 @@ from ..outputs import (
 from ..overlap import OverlapWatch
 from ..partial import PartialTranslator
 from ..playback import Player
+from ..quiet import NewText
 from ..router import ChannelRouter
 from ..silence_trim import SilenceTrimmer
 from ..spatial import SpatialInfo, SpatialTracker, SteadyPan
@@ -69,6 +71,7 @@ class EngineBase:
     player: Player
     router: ChannelRouter
     chime: Chime
+    _follower: LangFollower
     stats: Stats
     _stats_dirty: int
     _osc: ChatboxSender | None
@@ -77,6 +80,7 @@ class EngineBase:
     _load_lock: threading.Lock
     _loader_lock: threading.Lock
     _life_lock: threading.RLock
+    _finishing: list[Any]
     _last_audio_at: float
     _shared_vad: SharedVad | None
     _stream: MicStream | None
@@ -135,13 +139,19 @@ class EngineBase:
     _take: int
     _paste_pending: bool
     _dictation: Dictation
+    _heard: NewText
+    _unattended: bool
     _mic_fail_at: float
     duration: float
     _trim: SilenceTrimmer | None
     _voiced_upto: int
     _trimmed_s: float
     _block_s: float
+    board_above: str
+    _stacked: str
     _typing_lit: bool
+    _typing_box: bool
+    _typing_at: float
     _repeat_lock: threading.Lock
     _edit: BubbleEdit | None
     _screen: tuple[str, float]
@@ -167,13 +177,17 @@ class EngineBase:
 
         def finish_partial(self, channel: str) -> None: ...
 
-        def _typing(self, active: bool) -> None: ...
+        def _typing(self, active: bool, again: bool = False) -> None: ...
 
         def get_translator(self, settings=None, purpose: str=''): ...
 
         def load(self, warmup: bool=True) -> dict: ...
 
-        def end_speaker(self) -> dict: ...
+        def end_speaker(self, wait: bool = True) -> dict: ...
+
+        def _stop_stream(self, stream: Any, wait: bool = True) -> None: ...
+
+        def _hurry(self) -> None: ...
 
         def small_ocr(self, threads: int, det_limit: int) -> OcrEngine: ...
 
@@ -187,14 +201,19 @@ class EngineBase:
 
         def _ensure_asr_queue(self) -> AsrQueue: ...
 
-        def _record(self, channel: str, text: str, audio: np.ndarray | None) -> dict: ...
+        def _record(self, channel: str, text: str, audio: np.ndarray | None,
+                    ago: float = 0.0) -> dict: ...
 
         def mark_overlap(self, text: str, audio: np.ndarray | None, line: int) -> None: ...
 
         def _emit_final_spatial(self, info: SpatialInfo | None, line: int, src: str) -> None: ...
 
+
+        def follow_language(self, text: str, heard: str = "") -> None: ...
+
         def feed_sentence(self, sentence: str, stt_ms: float | None = None,
-                          channel: str = "mic", meta: dict | None = None) -> None: ...
+                          channel: str = "mic", meta: dict | None = None,
+                          more: bool = False) -> None: ...
 
         def cancel(self) -> dict: ...
 

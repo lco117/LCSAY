@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 import time
 from pathlib import Path
@@ -16,7 +17,7 @@ from typing import Any
 from PySide6.QtCore import QObject, QRect, QTimer
 from PySide6.QtGui import QCursor, QGuiApplication
 
-from .. import zhconv
+from .. import screen, zhconv
 from ..i18n import tr
 from ..outputs import set_clipboard
 from .context import AppContext
@@ -57,10 +58,16 @@ class OcrController(QObject):
         if not self.ctx.settings.ocr_enabled:
             self.ctx.flash(tr("屏幕翻译没启用：先在「屏幕翻译」页打开开关"))
             return
+        if not screen.CAN_GRAB:
+            return
         if self.picker is not None and self.picker.active:
             return                              # 连按快捷键：沿用这一层（重抓会把遮罩抓进去）
-        self.picker = RegionPicker(self.run_once)
+        self.picker = RegionPicker(
+            self.run_once, on_blind=self._blind if sys.platform == "linux" else None)
         self.picker.start()
+
+    def _blind(self) -> None:
+        self.ctx.flash(tr("截不了屏：系统没有允许，或者桌面不支持截图"))
 
     def run_once(self, selection: Selection) -> None:
         """框好了：小窗先摆到选区旁边，抓屏识别交给后台线程，识别完就停。"""

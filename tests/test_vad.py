@@ -14,6 +14,7 @@ from lcsay.vad import (
     VadConfig,
     VadReader,
     default_model_path,
+    speech_span,
     trim_silence,
 )
 
@@ -74,6 +75,15 @@ def test_trimmed_audio_keeps_the_block_grid():
     trimmed = trim_silence(_Counting(), sound)
     start = int(np.argmax(trimmed == 1.0))
     assert start % BLOCK_SAMPLES == 0 and len(trimmed) % BLOCK_SAMPLES == 0
+
+
+def test_speech_span_needs_enough_speech():
+    sound = np.zeros(20 * BLOCK_SAMPLES, dtype=np.float32)
+    assert speech_span(_Counting(), sound) is None
+    sound[8 * BLOCK_SAMPLES:10 * BLOCK_SAMPLES] = 1.0           # 64 毫秒
+    assert speech_span(_Counting(), sound) == (4 * BLOCK_SAMPLES, 14 * BLOCK_SAMPLES)
+    assert speech_span(_Counting(), sound, min_speech_ms=250.0) is None
+    assert trim_silence(_Counting(), np.zeros(5000, np.float32)).size == 5000    # 没人声：原样
 
 
 def test_silence_probability_is_low(vad):

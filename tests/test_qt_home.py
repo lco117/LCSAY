@@ -285,6 +285,39 @@ def test_log_page_tails_file(qtbot, ctx, tmp_path):
     assert not page.timer.isActive()
 
 
+def test_log_page_does_not_drag_the_reader_back_down(qtbot, ctx):
+    from lcsay.ui.pages import PAGES
+    from lcsay.ui.pages.log import LogPage, log_file
+
+    path = log_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [f"line {i}" for i in range(400)]
+    path.write_text("\n".join(lines), encoding="utf-8")
+    page = LogPage(ctx, PAGES[page_index("log")])
+    qtbot.addWidget(page)
+    page.resize(600, 400)
+    page.show()
+    page.on_shown()
+    page.timer.stop()
+
+    def grow(text: str) -> str:
+        lines.append(text)
+        path.write_text("\n".join(lines), encoding="utf-8")
+        page.refresh()
+        return page.text.toPlainText().splitlines()[-1]
+
+    bar = page.text.verticalScrollBar()
+    assert grow("new 1") == "new 1" and grow("new 2") == "new 2"      # 在底下：一直跟着
+    bar.setValue(bar.maximum() // 2)
+    at = bar.value()
+    assert grow("new 3") == "new 2" and bar.value() == at
+    assert "拉到最底下" in page.hint.text()
+    bar.setValue(bar.maximum())
+    assert grow("new 4") == "new 4"
+    page.text.selectAll()
+    assert grow("new 5") == "new 4" and page.text.textCursor().hasSelection()
+
+
 def test_log_page_wraps_long_lines(qtbot, ctx):
     from lcsay.ui.pages import PAGES
     from lcsay.ui.pages.log import LogPage, log_file

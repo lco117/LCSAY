@@ -3,3 +3,5 @@
 *.md text eol=lf
 # 拼音分词词表：生成脚本写 LF，检出时别改
 src/lcsay/assets/zh_words.txt text eol=lf
+# 在 Linux 上跑的脚本
+*.sh text eol=lf

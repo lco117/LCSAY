@@ -16,7 +16,7 @@ from typing import Any
 
 import numpy as np
 
-from . import tts_online, tts_route, tts_voices
+from . import tts_ali, tts_local, tts_online, tts_route, tts_voices
 from .audio import StreamResampler
 from .styles import tone_prefix
 
@@ -27,6 +27,7 @@ RETRY_S = 5.0
 STALL_S = 3.0
 BACKLOG_LIMIT_S = 15.0          # 积压超过这么久：丢掉旧的，读最新的
 TEST_HZ = 1000
+SLOW_START_S = 4.0              # 开口等了这么久就记进日志
 PREBUFFER_S = 0.2               # 边下边放：先攒这么多再开口，免得一卡一卡
 TEST_SAMPLE = {
     "zh": "这是朗读测试。", "ja": "読み上げのテストです。", "en": "This is a speech test.",
@@ -58,7 +59,9 @@ class TtsService:
                  synth: Callable[..., tuple[np.ndarray, int]] = tts_voices.synthesize,
                  voices: Callable[[], list[tts_voices.Voice]] = tts_voices.list_voices,
                  edge: Callable[..., Iterator] = tts_online.stream_edge,
-                 fish: Callable[..., Iterator] = tts_online.stream_fish) -> None:
+                 fish: Callable[..., Iterator] = tts_online.stream_fish,
+                 deepseek: Callable[..., Iterator] = tts_online.stream_deepseek,
+                 small: Any = None, ali: Any = None) -> None:
         self._settings = settings_provider
         self._emit = emit or (lambda _name, _payload: None)
         self._route_factory = route_factory
@@ -67,6 +70,9 @@ class TtsService:
         self._voices = voices
         self._edge = edge
         self._fish = fish
+        self._deepseek = deepseek
+        self._small = small or tts_local.SmallVoice()
+        self._ali = ali or tts_ali.AliVoice()
         self._warned_online = ""
         self._lock = threading.Lock()
         self._jobs: queue.Queue = queue.Queue()
@@ -312,6 +318,8 @@ class TtsService:
                     self._emit("tts_error", {"message": str(exc)[:80]})
         finally:
             self._drop_route()
+            self._small.close()
+            self._ali.close()
             self._key = None
             self.status = self.listening = ("off", "")
             while not self._jobs.empty():       # 关掉之后不能留着，下次打开突然念旧话
@@ -330,14 +338,14 @@ class TtsService:
         if route.mixer.pending_s() > BACKLOG_LIMIT_S:
             route.mixer.clear()
         engine = str(s.tts_engine)
-        if engine in ("edge", "fish"):
+        if engine != "windows" and self._suits(engine, text):
             played: list[bool] = []
             try:
-                self._play(route, self._online(engine, text), generation, played)
+                self._play(route, self._stream(engine, text), generation, played)
                 self._warned_online = ""
                 return
             except Exception as exc:  # noqa: BLE001
-                log.warning("在线语音失败（%s）：%s", engine, exc)
+                log.warning("朗读引擎 %s 失败：%s", engine, exc)
                 why = str(exc)[:80] or type(exc).__name__
                 if why != self._warned_online:      # 同一个毛病只提示一次
                     self._warned_online = why
@@ -346,8 +354,24 @@ class TtsService:
                     return
         self._speak_local(route, text, generation)
 
-    def _online(self, engine: str, text: str) -> Iterator:
+    def _suits(self, engine: str, text: str) -> bool:
+        """本机小模型不会说的语言、念不好的句子直接用系统语音，不算失败；没有系统语音才硬念。"""
+        if engine != "local":
+            return True
         s = self._settings()
+        target = str(s.speech_lang or "")
+        lang = tts_local.lang_of(target)
+        return bool(lang) and (
+            tts_local.fluent(text, lang)
+            or tts_voices.pick_voice(self._voices(), target, str(s.tts_voice or "")) is None)
+
+    def _stream(self, engine: str, text: str) -> Iterator:
+        s = self._settings()
+        target = str(s.speech_lang or "")
+        if engine == "local":
+            lang = tts_local.lang_of(target)
+            voice = s.tts_ja_voice if lang == "ja" else s.tts_zh_voice
+            return self._small.stream(text, lang, str(voice), float(s.tts_rate))
         proxy = str(getattr(s, "tts_proxy", "") or "")
         if engine == "fish":
             port = int(getattr(s, "translate_proxy_port", 0) or 0)
@@ -356,6 +380,12 @@ class TtsService:
             return self._fish(text, s.fish_api_key, s.tts_fish_ref, s.tts_fish_model,
                               float(s.tts_rate), proxy, str(s.speech_lang or ""),
                               f"http://127.0.0.1:{port}" if port and not proxy else "")
+        if engine == "deepseek":
+            return self._deepseek(text, s.deepseek_key, str(s.tts_deepseek_voice), target, proxy)
+        if engine == "ali":
+            key, region = s.ali_voice_account
+            return self._ali.stream(text, key, region, str(s.tts_ali_model),
+                                    str(s.tts_ali_voice), float(s.tts_rate), target, proxy)
         voice = tts_online.edge_voice_for(str(s.speech_lang or ""), str(s.tts_edge_voice), proxy)
         if not voice:
             raise RuntimeError("Edge 没有这个目标语言的声音")
@@ -406,8 +436,13 @@ class TtsService:
         """这句第一声送进混音器时，把从开始合成到开口的耗时报给界面。"""
         line, began = self._timing
         self._timing = (None, 0.0)
+        waited = time.monotonic() - began
+        if began and waited >= SLOW_START_S:
+            s = self._settings()
+            log.info("朗读开口慢：等了 %.1f 秒（%s %s）", waited, s.tts_engine,
+                     {"fish": s.tts_fish_model, "ali": s.tts_ali_model}.get(s.tts_engine, ""))
         if line:
-            self._emit("tts_timed", {"line": line, "ms": round((time.monotonic() - began) * 1000)})
+            self._emit("tts_timed", {"line": line, "ms": round(waited * 1000)})
 
     def _run_test(self) -> None:
         route = self._route

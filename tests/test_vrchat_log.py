@@ -8,8 +8,8 @@ import time
 from lcsay.vrchat_log import STALE_S, LogTail, Room, RoomState, VRChatRoster
 
 
-def line(body: str, tag: str = "[Behaviour] ") -> str:
-    return f"2026.12.07 20:00:00 Debug      -  {tag}{body}"
+def line(body: str, tag: str = "[Behaviour] ", at: str = "20:00:00") -> str:
+    return f"2026.12.07 {at} Debug      -  {tag}{body}"
 
 
 def joined(name: str, uid: str = "") -> str:
@@ -36,6 +36,26 @@ def test_join_leave_and_myself_is_excluded():
     state.feed(left("阿月", "a"))
     state.feed(left("carol"))
     assert state.room().players == ("Bob (alt)",)
+
+
+def test_only_one_other_person_counts_from_a_moment_after_the_last_change():
+    def at(clock: str) -> float:
+        return time.mktime(time.strptime(f"2026.12.07 {clock}", "%Y.%m.%d %H:%M:%S"))
+
+    state = RoomState()
+    for text in (line("Entering Room: 猫咖"), joined("我", "me"), joined("阿月", "a")):
+        state.feed(text)
+    assert state.room().only(at("20:05:00")) == ""             # 还在加载
+    state.feed(line('Initialized PlayerAPI "我" is local'))
+    assert state.room().only(at("20:00:00")) == "" and state.room().only(at("20:00:02")) == "阿月"
+    state.feed(line("OnPlayerJoined Bob (usr_b)", at="20:01:00"))
+    assert state.room().only(at("20:05:00")) == ""             # 有第三个人
+    state.feed(line("OnPlayerLeft Bob (usr_b)", at="20:02:00"))
+    room = state.room()
+    assert room.only(at("20:01:59")) == room.only(at("20:02:01")) == ""     # 可能是 Bob 走前说的
+    assert room.only(at("20:02:02")) == "阿月"
+    state.feed(line("OnPlayerLeft 阿月 (usr_a)", at="20:03:00"))
+    assert state.room().only(at("20:05:00")) == ""             # 只剩我自己
 
 
 def test_changing_world_and_quitting_clear_the_room():
@@ -89,7 +109,7 @@ def test_tail_reads_half_lines_and_follows_a_new_file(tmp_path):
 
 
 def test_stale_or_missing_log_means_no_room(tmp_path):
-    tail = LogTail(tmp_path)
+    tail = LogTail(tmp_path, running=lambda: False)
     tail.poll()
     assert tail.room() == Room()
     path = tmp_path / "output_log_2026-12-07_10-00-00.txt"
@@ -98,6 +118,9 @@ def test_stale_or_missing_log_means_no_room(tmp_path):
     os.utime(path, (past, past))
     tail.poll()
     assert tail.room() == Room()
+    playing = LogTail(tmp_path, running=lambda: True)       # 房间里很安静，日志好久没动，游戏还开着
+    playing.poll()
+    assert playing.room() == Room("A")
 
 
 def test_roster_thread_follows_the_switch(tmp_path):

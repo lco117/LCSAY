@@ -82,9 +82,11 @@ from ..pin_model import (
     split_lines,
     stamp,
 )
+from ..speakers import COLORS
 from . import icons
 from .screens import ScreenKeeper
 from .speaker_names import lang_tag
+from .text_units import to_units
 from .theme import BOLD, Tokens, tokens_for
 from .widgets.controls import SpinBox, ToggleSwitch
 
@@ -112,6 +114,7 @@ icons.PATHS.setdefault("check", "M5 12.5l4.5 4.5L19 7.5")
 
 _LIVE = ("live", "live-dim")
 MINE_COLOR = "#4cc2ff"          # 「我」的名字颜色
+NOTE_COLOR = "#8fd3b6"          # 插件提示前面的插件名
 
 
 # ---------------------------------------------------------------------------
@@ -129,6 +132,10 @@ class PinFeed(QAbstractListModel):
         self._provisional: tuple[str, str] | None = None
         self._spatial_pending: tuple[float, str] | None = None
         self._name_pending = ""
+        #: 名字 → 颜色。一个名字从第一次出现起就固定一个颜色，不管是声音认出来的还是名牌上看到的
+        self._colors: dict[str, str] = {}
+        #: VRChat 名字 → 你给这个人起的名字
+        self._alias: dict[str, str] = {}
 
     # ---------- Qt 模型接口 ----------
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
@@ -146,8 +153,8 @@ class PinFeed(QAbstractListModel):
         return None
 
     def _row_index(self, row: Row) -> int:
-        for i, item in enumerate(self.rows):
-            if item is row:
+        for i in range(len(self.rows) - 1, -1, -1):     # 改的多半是最新那几行
+            if self.rows[i] is row:
                 return i
         return -1
 
@@ -201,6 +208,8 @@ class PinFeed(QAbstractListModel):
         self.beginResetModel()
         self.rows = []
         self._next_uid = 0
+        self._colors.clear()
+        self._alias.clear()
         self.endResetModel()
 
     def append(self, text: str, meta: dict | None = None, kind: str = "normal",
@@ -263,6 +272,23 @@ class PinFeed(QAbstractListModel):
         if key:
             self.add_row(cap_text(key), pairable=True, key=key).line = line
 
+    def know_person(self, label: str, vrc: str, color: str) -> None:
+        """声音认出了一个有名字的人：之后名牌上再看到 TA，直接用同样的称呼和颜色。"""
+        shade = self._color_for(label, color)
+        if vrc and vrc != label:
+            self._alias[vrc], self._colors[vrc] = label, shade
+
+    def _color_for(self, label: str, offered: str = "") -> str:
+        """这个名字用什么颜色；第一次见到就定下来（没给颜色的挑一个还没人用的）。"""
+        name = label.removesuffix("?")
+        if not name:
+            return offered
+        if name not in self._colors:
+            used = set(self._colors.values())
+            self._colors[name] = offered or next(
+                (c for c in COLORS if c not in used), COLORS[len(self._colors) % len(COLORS)])
+        return self._colors[name]
+
     def set_speaker(self, src: str, label: str, color: str, line: int = 0,
                     named: bool = False) -> bool:
         """给那一句挂上说话人。有句号按句号找；没有就按原文从新到旧找没标过的行。"""
@@ -282,6 +308,8 @@ class PinFeed(QAbstractListModel):
     def _label(self, row: Row, label: str, color: str, named: bool) -> None:
         if row.tagged and not named and not row.speaker.endswith("?"):
             return                              # 名牌已经认出名字了，不换回编号
+        if named:
+            color = self._color_for(label, color)
         row.speaker, row.speaker_color, row.named, row.tagged = label, color, named, False
         self._changed(row)
 
@@ -310,6 +338,15 @@ class PinFeed(QAbstractListModel):
         row.src_roman, row.inline = src_roman, inline
         self._changed(row)
 
+    def add_note(self, who: str, text: str) -> None:
+        """插件给我看的一行：和「我」的行一样不参与配对。"""
+        text = cap_text(" ".join(split_lines(text)))
+        if text:
+            row = self.add_row(text)
+            row.mine = row.note = True
+            row.speaker, row.speaker_color = who, NOTE_COLOR
+            self._changed(row)
+
     # ---------- 实时字幕 ----------
     @property
     def live_uid(self) -> int | None:
@@ -318,21 +355,26 @@ class PinFeed(QAbstractListModel):
                 return row.uid
         return None
 
+    def _start_live(self) -> Row:
+        """新开一行「正在说」，先到的说话人、方位、名牌都归它。"""
+        row = self.add_row("", kind="live-dim", pairable=True)
+        if self._provisional is not None:
+            row.speaker, row.speaker_color = self._provisional
+            self._provisional = None
+        if self._spatial_pending is not None:
+            row.pan, row.dist = self._spatial_pending
+            self._spatial_pending = None
+        if self._name_pending:
+            self._tag(row, f"{self._name_pending}?")
+            self._name_pending = ""
+        return row
+
     def update_caption(self, stable: str, tentative: str = "") -> None:
         row = self.by_uid(self.live_uid)
         if row is None:
             if not (stable or tentative):
                 return
-            row = self.add_row("", kind="live-dim", pairable=True)
-            if self._provisional is not None:
-                row.speaker, row.speaker_color = self._provisional
-                self._provisional = None
-            if self._spatial_pending is not None:
-                row.pan, row.dist = self._spatial_pending
-                self._spatial_pending = None
-            if self._name_pending:
-                self._tag(row, f"{self._name_pending}?")
-                self._name_pending = ""
+            row = self._start_live()
         stable = (stable or "").strip()
         tentative = (tentative or "").strip()
         src = cap_text(stable or tentative)
@@ -391,14 +433,19 @@ class PinFeed(QAbstractListModel):
                 self._tag(row, name)
 
     def _tag(self, row: Row, label: str) -> None:
+        name = label.removesuffix("?")
+        label = self._alias.get(name, name) + label[len(name):]
         if row.speaker != label:
-            row.speaker, row.speaker_color, row.tagged = label, "", bool(label)
+            # 颜色跟着名字走：清掉再等声音认出来的话，每说完一句字就白一下再变回来
+            row.speaker, row.speaker_color, row.tagged = label, self._color_for(label), bool(label)
             self._changed(row)
 
     def set_provisional(self, label: str, color: str = "", named: bool = False) -> None:
         """句子还没说完时先猜是谁（只在已编号的人里找）。空标签 = 不确定，撤掉猜测。
         定稿后的正式结果（`set_speaker`）会直接盖掉它。"""
         text = f"{label}?" if label else ""
+        if label and named:
+            color = self._color_for(label, color)
         row = self.by_uid(self.live_uid)
         if row is None:
             self._provisional = (text, color) if text else None
@@ -424,12 +471,14 @@ class PinFeed(QAbstractListModel):
 
     def finish_caption(self, text: str | None = None, line: int = 0) -> int | None:
         row = self.by_uid(self.live_uid)
+        final = (text or "").strip()
         if row is None:
-            return None
+            if not final:
+                return None
+            row = self._start_live()            # 话很短，没来得及预览就说完了：原文当场放上去
         row.line = line
         self._provisional = None
         self._name_pending = ""
-        final = (text or "").strip()
         if final:
             row.src = cap_text(final)
             row.key = final
@@ -533,7 +582,9 @@ def _layout(text: str, font: QFont, width: float, line_h: float,
         fmt = QTextCharFormat()
         fmt.setForeground(QColor(color))
         span = QTextLayout.FormatRange()
-        span.start, span.length, span.format = start, length, fmt
+        span.start = to_units(text, start)
+        span.length = to_units(text, start + length) - span.start
+        span.format = fmt
         spans.append(span)
     if spans:
         layout.setFormats(spans)
@@ -569,7 +620,7 @@ class PinDelegate(QStyledItemDelegate):
             return parts, top + h
         src, src_roman, dst, roman = row.shown()
         who = row.speaker if row.speaker and (row.mine or view.pin_style.show_speaker) else ""
-        tag = lang_tag(row.src) if view.pin_style.show_lang else ""
+        tag = lang_tag(row.src) if view.pin_style.show_lang and not row.note else ""
         tint = row.speaker_color
         if row.crowd:                           # 不止一个人：只说「多人」，不挂某一个人的名字和颜色
             who, tint = tr("多人"), ""
@@ -603,14 +654,22 @@ class PinDelegate(QStyledItemDelegate):
             y += h
         return parts, y
 
+    def tall(self, row: Row, width: float, first: bool) -> int:
+        """这一行多高。每次排版都会把所有行问一遍，四百行全重新折行一次要二十多毫秒，说一句话要排好几次：
+        决定高度的东西一样没变，就用上次量的。"""
+        now = (width, first, self.window.view, row.kind, row.src, row.guess, row.dst, row.roman,
+               row.src_roman, row.inline, row.speaker, row.mine, row.crowd, row.note)
+        if not row.measured or row.measured[0] != now:
+            row.measured = (now, int(self._parts(row, width, first)[1] + 0.999))
+        return row.measured[1]
+
     def sizeHint(self, option: QStyleOptionViewItem,
                  index: QModelIndex | QPersistentModelIndex) -> QSize:
-        row = index.data(Qt.ItemDataRole.UserRole)
-        if not isinstance(row, Row):
+        rows, at = self.window.feed.rows, index.row()
+        if not 0 <= at < len(rows):
             return QSize(0, 0)
-        width = float(self.window.list.viewport().width() - 4)
-        _parts, height = self._parts(row, width, index.row() == 0)
-        return QSize(int(width), int(height + 0.999))
+        width = self.window.row_width()
+        return QSize(int(width), self.tall(rows[at], width, at == 0))
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem,
               index: QModelIndex | QPersistentModelIndex) -> None:
@@ -641,6 +700,26 @@ class PinDelegate(QStyledItemDelegate):
 # ---------------------------------------------------------------------------
 _FLAGS = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
           | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.NoDropShadowWindowHint)
+
+
+class PinList(QListView):
+    """有一行变了，QListView 就把所有行重排一遍。边说边出字时一秒好几次，
+    多数时候行高没变，只重画那一行就够。"""
+
+    def __init__(self, window: PinWindow) -> None:
+        super().__init__(window)
+        self._window = window
+
+    def dataChanged(self, top: QModelIndex | QPersistentModelIndex,
+                    bottom: QModelIndex | QPersistentModelIndex, roles=()) -> None:
+        window = self._window
+        for at in range(top.row(), bottom.row() + 1):
+            row = window.feed.rows[at]
+            before = row.measured[1] if row.measured else None
+            if window._delegate().tall(row, window.row_width(), at == 0) != before:
+                super().dataChanged(top, bottom, roles)
+                return
+            self.update(self.model().index(at, 0))
 
 
 class PinWindow(QWidget):
@@ -694,7 +773,7 @@ class PinWindow(QWidget):
 
         self.feed = PinFeed(self)
         self.feed.history_limit = self.pin_style.history_limit
-        self.list = QListView(self)
+        self.list = PinList(self)
         self.list.setModel(self.feed)
         self.list.setItemDelegate(PinDelegate(self))
         self.list.setFrameShape(QFrame.Shape.NoFrame)
@@ -709,7 +788,7 @@ class PinWindow(QWidget):
         self.list.viewport().setMouseTracking(True)
         self.list.verticalScrollBar().valueChanged.connect(self._on_scroll)
         self.feed.rowsInserted.connect(self._after_change)
-        self.feed.dataChanged.connect(self._after_data_change)
+        self.feed.dataChanged.connect(self._after_change)
         self.feed.rowsRemoved.connect(self._after_change)
         self.feed.modelReset.connect(self._after_change)
 
@@ -839,6 +918,9 @@ class PinWindow(QWidget):
                  src_roman: str = "", inline: bool = False) -> None:
         self.feed.add_mine(src, dst, roman, ts, src_roman, inline)
 
+    def add_note(self, who: str, text: str) -> None:
+        self.feed.add_note(who, text)
+
     def configure_style(self, tokens: Tokens | None = None) -> None:
         """换主界面主题：只在配色是「自动」时跟着变。"""
         if tokens is not None:
@@ -967,10 +1049,13 @@ class PinWindow(QWidget):
         self._keep_bottom()
         self._fit_content()
 
-    def _after_data_change(self, *_args) -> None:
-        # 行高可能变了（译文挂上来）：让视图重新量一次
-        self.list.doItemsLayout()
-        self._after_change()
+    def _delegate(self) -> PinDelegate:
+        delegate = self.list.itemDelegate()
+        assert isinstance(delegate, PinDelegate)
+        return delegate
+
+    def row_width(self) -> float:
+        return float(self.list.viewport().width() - 4)
 
     def _on_scroll(self, _value: int) -> None:
         bar = self.list.verticalScrollBar()
@@ -984,11 +1069,8 @@ class PinWindow(QWidget):
         """一次性窗口：内容多几行就往下拉长（只长不缩），最多到屏幕高度的六成。"""
         if not self._autofit or self._closed:
             return
-        width = float(self.list.viewport().width() - 4)
-        delegate = self.list.itemDelegate()
-        assert isinstance(delegate, PinDelegate)
-        pixels = sum(delegate._parts(row, width, i == 0)[1]
-                     for i, row in enumerate(self.feed.rows))
+        delegate, width = self._delegate(), self.row_width()
+        pixels = sum(delegate.tall(row, width, i == 0) for i, row in enumerate(self.feed.rows))
         screen = QGuiApplication.primaryScreen()
         screen_h = screen.availableGeometry().height() if screen is not None else 1080
         need = int(HEADER_H + GAP + pixels + PAD + 4)
@@ -1031,6 +1113,9 @@ class PinWindow(QWidget):
 
     def set_provisional(self, label: str, color: str = "", named: bool = False) -> None:
         self.feed.set_provisional(label, color, named)
+
+    def know_person(self, label: str, vrc: str, color: str) -> None:
+        self.feed.know_person(label, vrc, color)
 
     def set_spatial(self, pan: float, dist: str, line: int = 0, src: str = "",
                     final: bool = False) -> None:

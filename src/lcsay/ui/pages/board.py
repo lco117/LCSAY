@@ -187,6 +187,8 @@ class BoardPage(Page):
         self.page_seconds.valueChanged.connect(self._set_page_seconds)
         form.add_row("这一页停留", self.page_seconds, stretch=False)
         self._seconds_rows = form.widgets_since(start)       # 只有一页的看板不翻页，这一项藏起来
+        form.check("board_keep", "说话、打字时看板也留着，译文排在它下面",
+                   tip="气泡最多 144 个字：放不下时先省掉看板下面几行，译文不会少。")
         form.spin("board_resume_s", "说完话后自动恢复", 3, 600, 1, unit="秒")
         form.spin("board_refresh_s", "内容变化最快几秒刷新一次", 1, 30, 0.5, unit="秒")
         form.spin("board_keepalive_s", "内容不变时几秒重发一次", 1, 30, 0.5, unit="秒")
@@ -205,6 +207,15 @@ class BoardPage(Page):
         form.hint("看板上的内容周围的人都看得到。")
         self.body.addWidget(options)
         self.details = (preview, editor, options)
+
+        # 气泡模板和插件也用歌名，所以看板关着时也留着
+        music = Card(parent=self)
+        form = FormBuilder(self.ctx, music.grid, music)
+        form.combo("board_player", "歌名来自", [("music", "只认音乐软件"),
+                                                ("any", "什么都认（包括视频和浏览器）")])
+        form.hint("看视频时不会把视频名当成歌名。开着点歌插件时，只认插件里选的音乐平台。"
+                  "在网页上听歌的话，改成「什么都认」。")
+        self.body.addWidget(music)
         self.body.addStretch(1)
 
     # ---------- 状态 ----------
@@ -464,6 +475,8 @@ class BoardPage(Page):
     def _insert(self, row: LineRow, key: str, _checked: bool = False) -> None:
         row.edit.insert("{" + key + "}")
         row.edit.setFocus()
+        if board.timers(["{" + key + "}"]):
+            self.ctx.flash(tr("把 20m 改成要倒数的时间：45s、1h30m、1d 都行。关掉看板再打开，会从头开始数。"))  # noqa: E501
 
     # ---------- 页 ----------
     def _turn(self, step: int) -> None:

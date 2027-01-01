@@ -5,7 +5,7 @@ from __future__ import annotations
 import functools
 import logging
 
-from ..asr import SENSEVOICE
+from ..asr import SENSEVOICE, on_channel
 from ..stream_asr import RollingConfig, RollingStreamASR
 
 log = logging.getLogger("engine")
@@ -18,6 +18,7 @@ PHASE_FINALIZING = "finalizing"
 PHASE_ERROR = "error"
 
 EDIT_JOIN_S = 5.0                 # 上一次修正收尾最多等这么久
+TYPING_AGAIN_S = 1.5              # 一直在打字时，「正在输入」最快隔这么久再报一次
 NOTE_IDLE_S = 5.0                 # 气泡这么久没人用，才轮到插件写字
 LIVE_KEEP_S = 20.0                # 流式识别时，这么新的上一条译文留在气泡上面
 PARTIAL_TIMEOUT_S = 5.0           # 半句译文过时得快，别让它挂太久
@@ -69,7 +70,7 @@ def new_stream(asr, config: RollingConfig, vad=None, channel: str = "mic"):
     """实时字幕用的流：自带流式的后端（Edge）走它自己的，其余走滚动窗口重解码。"""
     if getattr(asr, "streaming", False):
         return asr.stream(config, vad=vad, channel=channel)
-    return RollingStreamASR(asr, config, vad=vad)
+    return RollingStreamASR(on_channel(asr, channel), config, vad=vad)
 
 
 def streaming_only(asr) -> bool:
@@ -82,6 +83,18 @@ def _lifecycle(method):
 
     @functools.wraps(method)
     def wrapper(self, *args, **kwargs):
+        with self._life_lock:
+            return method(self, *args, **kwargs)
+
+    return wrapper
+
+
+def _urgent(method):
+    """同 `_lifecycle`，用在卸载和退出：别的线程正占着锁等最后一句定稿的话，先让它放手。"""
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        self._hurry()
         with self._life_lock:
             return method(self, *args, **kwargs)
 

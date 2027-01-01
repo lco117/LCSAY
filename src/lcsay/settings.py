@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import logging
 import math
@@ -18,10 +19,21 @@ import os
 import re
 import shutil
 import tempfile
+import threading
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-from . import board, bubble_layout, chunking, fish_favorites, providers, scenes, soundpad
+from . import (
+    board,
+    bubble_layout,
+    chunking,
+    fish_favorites,
+    providers,
+    scenes,
+    screen_scale,
+    soundpad,
+)
 from .palette import ACCENTS
 from .paths import config_path
 from .secrets import harden, protect, replace_keeping_acl, unprotect
@@ -43,11 +55,13 @@ UI_SCALE_MIN, UI_SCALE_MAX, UI_SCALE_STEP = 0.8, 1.5, 0.1
 
 SECRET_FIELDS = ("api_key", "update_token", "remote_api_key", "deepl_api_key",
                  "google_api_key", "microsoft_api_key", "fish_api_key", "api_token",
+                 "deepseek_tts_key", "ali_tts_key",
                  "openai_profiles", "asr_api_key", "asr_api_profiles", "ali_asr_key")
 
 #: 声音要发出去的识别后端（设置里的 `asr_backend`）；后三个要自备密钥，见 cloud_asr.py
 CLOUD_ASR = ("api", "aliqwen", "alifun")
 ONLINE_ASR = ("edge", *CLOUD_ASR)
+TTS_ENGINES = ("windows", "edge", "fish", "deepseek", "ali", "local")
 
 #: ISO 639-1 全表（183 个现行代码）。每行 code|英文名|中文名，冷门语种没有通行中文名就留空。
 #: 英文名会原样进翻译提示词，所以必须是模型认识的写法；中文名只用于界面显示。
@@ -553,12 +567,20 @@ class Settings:
 
     # ---- 朗读（TTS）----
     tts_enabled: bool = False
-    tts_engine: str = "windows"          # windows 本机 / edge / fish（后两个会把译文发出去）
+    tts_engine: str = "windows"          # 见 TTS_ENGINES；windows、local 之外都会把译文发出去
     tts_edge_voice: str = ""             # 空 = 按目标语言挑
     fish_api_key: str = ""
     tts_fish_ref: str = ""               # 声线 ID 或链接，空 = 默认声线
     tts_fish_favorites: list = field(default_factory=list)   # 见 fish_favorites
     tts_fish_model: str = "s2.1-pro-free"
+    deepseek_tts_key: str = ""           # 空 = 用翻译那边填的（见 deepseek_key）
+    tts_deepseek_voice: str = "stella"
+    ali_tts_key: str = ""                # 空 = 用语音识别那边填的（见 ali_voice_account）
+    ali_tts_region: str = "cn"           # cn 北京 | intl 新加坡
+    tts_ali_model: str = "qwen-audio-3.1-tts-flash"
+    tts_ali_voice: str = "longanhuan_v3.1"       # 见 tts_ali.VOICES
+    tts_ja_voice: str = "mio"            # 本机小模型的声音，见 tts_local.VOICES
+    tts_zh_voice: str = "suqing"
     tts_output: str = ""                 # 朗读送到哪个播放设备（WASAPI 名），空 = 找 VB-CABLE
     tts_passthrough: bool = True         # 把真麦克风一起送进去；用调音软件混音的人关掉
     mic_passthrough_always: bool = False  # 不开同声传译时也把麦克风送进虚拟声卡
@@ -597,7 +619,8 @@ class Settings:
     ali_asr_key: str = ""
     ali_asr_region: str = "cn"           # cn 北京 | intl 新加坡
     ali_fun_model: str = "fun-asr-realtime"
-    #: Qwen3-ASR 用哪个大小：0.6b（默认）| 1.7b（更大，吃显存，不适合 CPU）
+    #: 本地识别用哪个模型：0.6b（默认）| 1.7b（更大，吃显存，不适合 CPU）|
+    #: cohere-nano（更快，不支持热词，只认 14 种语言）
     asr_model: str = "0.6b"
     asr_backend_picked: bool = False     # 手动选过识别后端：测速只标推荐，不替他改
     asr_recommended: str = ""            # 测速结果 cpu | vulkan；"" 没测过，pending 没测完
@@ -651,9 +674,11 @@ class Settings:
     board_enabled: bool = False
     boards: list = field(default_factory=list)
     board_current: str = ""
+    board_keep: bool = False              # 说话、打字时看板也留着，译文排在它下面
     board_resume_s: float = 15.0          # 说话翻译结束后多久换回看板
     board_refresh_s: float = 3.0          # 内容在变（时间、进度条）时最快多久换一次
     board_keepalive_s: float = 5.0        # 内容没变也重发的间隔，不然气泡会自己消失
+    board_player: str = "music"           # 歌名从哪读：music 只认音乐软件 | any 什么都认
     # 把这些软件（程序名，如 cloudmusic.exe）的声音复制一份送进 VB-CABLE，见 app_relay.py
     relay_apps: list = field(default_factory=list)
     relay_gain: float = 100.0             # 送进去的音量（百分数）
@@ -670,12 +695,14 @@ class Settings:
     engine: str = ENGINE_INDEX
     #: 默认引擎连续失败时，临时改用免密钥备用引擎（mt_fallback.py）
     mt_fallback_enabled: bool = True
+    translate_context: bool = False      # 翻译时把同一声道刚说过的几句一起给大模型（mt_context.py）
     base_url: str = ENGINE_PRESETS[ENGINE_INDEX]["base_url"]
     model: str = ENGINE_PRESETS[ENGINE_INDEX]["model"]
     api_key: str = ENGINE_PRESETS[ENGINE_INDEX]["api_key"]
     user_agent: str = ENGINE_PRESETS[ENGINE_INDEX]["user_agent"]
     source_lang: str = "zh"
     target_lang: str = "ja"
+    follow_lang: bool = False            # 气泡语言跟着对方换：听扬声器通道里对方说什么语言
     #: 气泡双语：同一句再翻一种语言，排在第一种下面（首页开关）
     second_lang_enabled: bool = False
     second_target_lang: str = "en"
@@ -704,9 +731,9 @@ class Settings:
     cache_enabled: bool = True
     cache_size: int = 512
     concurrency: int = 2                 # 翻译并发 worker 数
-    batch_sentences: int = 3             # 一条 chatbox 里最多几句
+    batch_sentences: int = 2             # 一条 chatbox 里最多几句
     merge_below_chars: int = 70          # 上一条短于这个字数就接着往上长
-    min_interval_s: float = 3.0          # chatbox 单条最短停留（长句往 page_hold_s 靠）
+    min_interval_s: float = 1.5          # chatbox 单条最短停留（长句往 page_hold_s 靠）
     partial_translate: bool = False       # 边说边翻：半句先翻出来，说完用整句覆盖
     live_chatbox: bool = True             # 实时上屏：没说完的话先刷进 VRChat 气泡，说完用整句覆盖
     live_chatbox_gap_s: float = 1.0       # 实时上屏最短间隔（越小越跟手，太小 VRChat 会吞包）
@@ -726,22 +753,29 @@ class Settings:
     speaker_source_lang: str = "auto"
     speaker_target_lang: str = "zh"
     speaker_partial_translate: bool = True    # 边听边翻：和麦克风的「边说边翻」各管各的
+    #: 对方说的（或屏幕上的字）本来就是目标语言：不送去翻译，原话直接当译文显示。
+    #: 目标语言就是「扬声器通道」页「源语言 → 目标语言」右边那个；屏幕翻译用它自己的
+    skip_same_lang: bool = False
     speaker_hotkey: str = "shift+alt+r"
+    recall_hotkey: str = "shift+alt+b"    # 把刚才的字幕叫回来再看一眼，只在屏幕字幕样式时注册
     # 游戏语音比人说话更碎（一句对白后面常跟着音效），句界比麦克风短一点。
     # 实时字幕开着时（默认）这个值就是定稿静音；以前误用了麦克风那份 500 ms，
     # 嘈杂环境里话说到一半停顿就被切开。
     speaker_vad_silence_ms: int = 200
     # 扬声器通道的音量阈值：低于它的声音当静音（挡背景音乐、底噪）。-100 = 不过滤，同麦克风。
     speaker_gate_db: int = -100
-    # 空间音频：VRChat 的混音带左右声像和距离衰减。桌面字幕可以跟着声音左右挪，VR 字幕可以画箭头，
+    # 空间音频：VRChat 的混音带左右声像和距离衰减。桌面字幕可以摆到说话的人那边，VR 字幕可以画箭头，
     # 远处的声音可以直接不识别；读名字是对着画面认说话人的名牌（见 vision_name.py）。各开各的
-    spatial_mark: bool = False             # 桌面字幕跟着声音方位走
+    spatial_mark: bool = False             # 桌面字幕出现在声音那一边（出现后不再挪）
     spatial_arrow: bool = False            # VR 字幕前面画 ◀ ▶
     spatial_far_skip: bool = False         # 声音太远（电平低于「远」线）就不识别
     spatial_far_db: int = -46              # 「远」线（dBFS）：低于它算远
     spatial_near_db: int = -32             # 「近」线：高于它算近
     spatial_read_name: bool = False        # 试验：说话时看 VRChat 画面里的名牌，标出是谁
     spatial_name_every_s: float = 0.4      # 对方说话时隔多久看一次名牌
+    # 名牌至少占画面高度的百分之几才看（0 = 都看）。拿录像量过：不到 5.5% 的 76 块亮着的
+    # 牌子，59 块读不出字，15 块是别人，只有 2 块真是说话的人
+    spatial_name_min_pct: float = 5.5
     # 句界用 Silero VAD 的人声概率判定（回环里有背景音乐 / 多人抢话时，能量阈值永远等不到静音）
     speaker_use_vad: bool = True
     # 静音达标后再听语气判断说完了没有（见 turn_end；仅本机识别 + 实时字幕）
@@ -788,6 +822,7 @@ class Settings:
     speaker_embed: str = "zhen"           # 声纹模型：zh 中文 | zhen 中英通用 | en 英文专用
     speaker_embed_prompt: bool = False    # 老用户升级后提示一次「换成中英通用」
     speaker_caution: str = "safe"        # safe = 宁可漏标 | more = 多标一点
+    speaker_named_only: bool = False      # 看到名牌、有名字的才建新声纹；没名字的声音也不拿来比
     speaker_new_after: int = 3            # 新声音至少攒够几句清楚的话才编号
     speaker_live_id: bool = True           # 句子没说完就先猜是谁（暂定标签）；要先开说话人识别
     speaker_live_split: bool = False       # 说着说着换了人，就在换人处把字幕切成两句
@@ -798,6 +833,7 @@ class Settings:
     subtitle_hold_s: float = 6.0           # 译文出来后停几秒（长句自动加长）
     subtitle_font_size: int = 18
     subtitle_locked: bool = True           # 锁定后鼠标点不到
+    subtitle_dodge: bool = True            # 锁定时鼠标指到字幕上就变淡，露出后面的东西
     subtitle_placed: bool = False          # 拖过位置；没拖过在屏幕中间偏下
     subtitle_x: int = 0                    # 底边中点
     subtitle_y: int = 0
@@ -812,8 +848,11 @@ class Settings:
     voiceprint_consent: bool = False       # 认人同理：它会存别人的声音样本
     history_keep_days: int = 30            # 录音保留天数，0 = 永久
     history_max_gb: float = 2.0            # 录音总量上限
+    history_audio_format: str = "opus-24"  # 新录音存成什么格式，见 recordings.FORMATS
     unnamed_voices_keep_days: int = 0      # 没起名的声音（声纹）保留天数，0 = 不自动清
     playback_device: str = ""              # 回放录音用的播放设备名，空 = 跟随系统默认
+    history_photos_steam: bool = False   # 也放进按 F12 用 Steam 截的 VRChat 图
+    history_photos: bool = False         # 聊天记录里插入那时候拍的 VRChat 照片（只读本机文件）
     history_view: str = "cards"          # 会话历史：cards 卡片 / rows 列表
     history_group_rooms: bool = False    # 卡片视图按房间（世界）归类，而不是按日期
     history_col_widths: list = field(default_factory=list)   # 列表视图各列宽；0 / 缺 = 默认
@@ -913,8 +952,16 @@ class Settings:
     clipboard_auto_paste: bool = False        # 写完后自动 Ctrl+V 到前台窗口
     clipboard_paste_delay_ms: int = 250
     clipboard_paste_when: str = "session"     # session（整段一次）| each（每发一条）
-    #: 我说完一句就把原文粘到前台窗口（当语音输入法用）；开着时上面的自动粘贴停用
+    #: 边说边把原文粘到前台窗口（当语音输入法用）；开着时上面的自动粘贴停用
     dictation_paste: bool = False
+    #: 说到一半切了窗口：剩下的字等切回来再贴；关着就贴进当时正在用的窗口
+    dictation_same_window: bool = False
+    dictation_hotkey: str = "shift+alt+n"  # 开 / 关边说边粘贴
+    dictation_autostop: bool = False    # 语音输入：按一下开始的录音，这么久没出新字就自动停
+    dictation_autostop_s: int = 30
+    #: 边说边粘贴时悬浮条能拖：上次的位置，-1 = 和平时一样在主屏底部中间
+    dictation_x: int = -1
+    dictation_y: int = -1
     overlay_enabled: bool = True
     overlay_size: str = "medium"        # small | medium | large
     overlay_theme: str = "auto"         # auto（跟随主界面）| dark | light
@@ -973,7 +1020,7 @@ class Settings:
     bubble_reading_separator: str = "\\n"  # 读音和前面的内容、读音之间隔什么
     bubble_custom_reading_sep: str = " | "
     page_max: int = 10                   # 一句最多翻几页（超出并进最后一页截断）
-    page_hold_s: float = 5.0             # 长条气泡停几秒；短的按长度缩到最短停留（默认 3 秒）
+    page_hold_s: float = 3.5             # 长条气泡停几秒；短的按长度缩到最短停留（默认 1.5 秒）
     #: 关掉 = 我说的话不翻译，识别到什么发什么（扬声器通道、屏幕翻译不受影响）
     translate_enabled: bool = True
     show_source: bool = True             # 显示「译文 (原文)」
@@ -1039,6 +1086,7 @@ class Settings:
     log_level: str = "INFO"
     # 首次运行向导走过的标记：走过就不再自动弹（「通用与关于」页可以重看）。
     wizard_done: bool = False
+    highlights_seen: str = ""            # 看过哪一批「这次更新多了什么」（highlights.EDITION）
     # 配置文件格式版本。
     #   1 = 1.1.0 起：auto_load_model 默认改成 False（老配置存着 True，跟一次新默认）。
     #   2 = 扬声器窗口的行高改按实测字体走：旧的 speaker_pin_height 是按 22 px/行算的，
@@ -1049,7 +1097,8 @@ class Settings:
     #   8 = 字幕默认样式换成小字号、带原文、不标说话人、锁定：这几项一个都没动过的跟一次。
     #   10 = 默认值换新：扬声器句界静音 700→200 ms、气泡停留 3.5~8→3~5 秒、短句并条 50→70 字、
     #        单条上限 140→144 字。还停在旧默认的跟一次，自己改过的不动。
-    config_version: int = 15
+    #   16 = 气泡停留 3~5→1.5~3.5 秒、一条最多 3→2 句，同样只跟还停在旧默认的。
+    config_version: int = 16
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -1184,6 +1233,13 @@ class Settings:
             # 边听边翻、显示说话人改成默认开，以前关着的也一起打开
             obj.speaker_partial_translate = obj.speaker_show_name = True
             obj.config_version = 15
+        if version < 16:
+            for name, old_default, new_default in (
+                    ("batch_sentences", 3, 2), ("min_interval_s", 3.0, 1.5),
+                    ("page_hold_s", 5.0, 3.5)):
+                if getattr(obj, name) == old_default:
+                    setattr(obj, name, new_default)
+            obj.config_version = 16
         # 走过向导的人语言已经定好了；这个标记比向导晚加，老配置里没有
         if obj.wizard_done:
             obj.langs_init = True
@@ -1229,6 +1285,8 @@ class Settings:
         if self.plugins_view not in ("rows", "cards"):
             self.plugins_view = "rows"
         self.relay_gain = _clampf(self.relay_gain, 0.0, 200.0)
+        if self.board_player not in ("music", "any"):
+            self.board_player = "music"
         self.board_resume_s = _clampf(self.board_resume_s, 3.0, 600.0)
         self.board_refresh_s = _clampf(self.board_refresh_s, 1.0, 30.0)
         self.board_keepalive_s = _clampf(self.board_keepalive_s, 1.0, 30.0)
@@ -1252,12 +1310,15 @@ class Settings:
             self.ali_asr_region = "cn"
         if self.ali_fun_model not in ("fun-asr-realtime", "qwen-audio-3.1-asr-flash-streaming"):
             self.ali_fun_model = "fun-asr-realtime"
-        if self.asr_model not in ("0.6b", "1.7b"):
+        if self.asr_model not in ("0.6b", "1.7b", "cohere-nano"):
             self.asr_model = "0.6b"
         if self.asr_recommended not in ("", "cpu", "vulkan", "pending"):
             self.asr_recommended = ""
         if self.theme not in ("dark", "light"):
             self.theme = "dark"
+        if self.history_audio_format not in ("opus-16", "opus-24", "opus-32", "mp3-16", "mp3-24",
+                                             "mp3-32", "mp3-48", "flac", "wav"):
+            self.history_audio_format = "opus-24"
         if self.history_view not in ("cards", "rows"):
             self.history_view = "cards"
         widths = self.history_col_widths if isinstance(self.history_col_widths, list) else []
@@ -1341,6 +1402,10 @@ class Settings:
         self.overlay_opacity = _clampf(self.overlay_opacity, 0.3, 1.0)
         self.overlay_gap = _clamp(self.overlay_gap, 0, 400)
         self.overlay_autohide_s = _clamp(self.overlay_autohide_s, 5, 3600)
+        # 下限：有的识别整句说完才出字，默认一句最长 10 秒，再短会在说话时停掉
+        self.dictation_autostop_s = _clamp(self.dictation_autostop_s, 1, 1000)
+        self.dictation_x = _clamp(self.dictation_x, -20000, 20000)
+        self.dictation_y = _clamp(self.dictation_y, -20000, 20000)
         self.overlay_history_count = _clamp(self.overlay_history_count, 1, 5)
         self.overlay_history_s = _clampf(self.overlay_history_s, 3.0, 60.0)
         self.vr_bar_width = _clampf(self.vr_bar_width, 0.2, 1.5)
@@ -1401,7 +1466,9 @@ class Settings:
                                 ("tts_toggle_hotkey", "shift+alt+v"),
                                 ("type_hotkey", "shift+alt+c"),
                                 ("sound_stop_hotkey", "shift+alt+z"),
-                                ("scene_hotkey", "shift+alt+s")):
+                                ("scene_hotkey", "shift+alt+s"),
+                                ("recall_hotkey", "shift+alt+b"),
+                                ("dictation_hotkey", "shift+alt+n")):
             if not isinstance(getattr(self, _attr, ""), str) or not getattr(self, _attr).strip():
                 setattr(self, _attr, _default)
         if self.speaker_source_lang not in ("auto", *LANG_NAMES):
@@ -1435,6 +1502,7 @@ class Settings:
         if self.spatial_near_db <= self.spatial_far_db:          # 近线必须比远线高
             self.spatial_near_db = min(0, self.spatial_far_db + 10)
         self.spatial_name_every_s = _clampf(self.spatial_name_every_s, 0.2, 3.0)
+        self.spatial_name_min_pct = _clampf(self.spatial_name_min_pct, 0.0, 20.0)
         self.mic_gate_db = _clamp(self.mic_gate_db, -100, 0)
         self.ocr_pin_x = _clamp(self.ocr_pin_x, -10000, 10000)
         self.ocr_pin_y = _clamp(self.ocr_pin_y, -10000, 10000)
@@ -1492,10 +1560,23 @@ class Settings:
         self.playback_volume = _clampf(self.playback_volume, 0.0, 1.0)
         self.tts_output = str(self.tts_output or "")
         self.tts_voice = str(self.tts_voice or "")
-        if self.tts_engine not in ("windows", "edge", "fish"):
+        if self.tts_engine not in TTS_ENGINES:
             self.tts_engine = "windows"
         self.tts_edge_voice = str(self.tts_edge_voice or "")
         self.fish_api_key = str(self.fish_api_key or "")
+        self.deepseek_tts_key = str(self.deepseek_tts_key or "")
+        if self.tts_deepseek_voice not in ("stella", "tide"):
+            self.tts_deepseek_voice = "stella"
+        self.ali_tts_key = str(self.ali_tts_key or "")
+        if self.ali_tts_region not in ("cn", "intl"):
+            self.ali_tts_region = "cn"
+        if self.tts_ali_model not in ("qwen-audio-3.1-tts-flash", "qwen-audio-3.1-tts-plus"):
+            self.tts_ali_model = "qwen-audio-3.1-tts-flash"
+        self.tts_ali_voice = str(self.tts_ali_voice or "")
+        if self.tts_ja_voice not in ("mio", "yamato"):
+            self.tts_ja_voice = "mio"
+        if self.tts_zh_voice not in ("suqing", "linxi", "luchuan"):
+            self.tts_zh_voice = "suqing"
         self.tts_fish_ref = str(self.tts_fish_ref or "")
         self.tts_fish_favorites = fish_favorites.clean(self.tts_fish_favorites)
         self.soundpad_items = soundpad.clean(self.soundpad_items)
@@ -1624,6 +1705,12 @@ class Settings:
         return self.speaker_id_enabled and self.voiceprint_consent
 
     @property
+    def named_voices_only(self) -> bool:
+        """只要有名字的声音。名牌看不成、或者不让记别人名字时不算：那样谁都建不了。"""
+        return (self.speaker_named_only and self.spatial_read_name and self.vrchat_roster_enabled
+                and self.vrchat_events_enabled)
+
+    @property
     def speech_lang(self) -> str:
         """朗读读的是哪种语言。"""
         if self.tts_target_lang:
@@ -1631,6 +1718,23 @@ class Settings:
         if not self.translate_enabled and self.source_lang != "auto":
             return self.source_lang             # 念的是原话
         return self.target_lang
+
+    @property
+    def deepseek_key(self) -> str:
+        """朗读用的 DeepSeek 密钥。没单独填、翻译又直连 DeepSeek 官方时，用翻译那个。"""
+        own = self.deepseek_tts_key.strip()
+        if own or providers.host_of(self.base_url) != "api.deepseek.com":
+            return own
+        return str(self.api_key or "").strip()
+
+    @property
+    def ali_voice_account(self) -> tuple[str, str]:
+        """朗读用的阿里云百炼 (密钥, 区域)。没单独填就用语音识别那边的，区域跟着密钥走。"""
+        own = self.ali_tts_key.strip()
+        asr = str(self.ali_asr_key or "").strip()
+        if asr and not own:
+            return asr, str(self.ali_asr_region)
+        return own, str(self.ali_tts_region)
 
     @property
     def asr_proxy(self) -> str:
@@ -1674,6 +1778,7 @@ class Settings:
                 from .i18n import system_language
 
                 fresh.ui_lang = system_language()      # 全新安装：照 Windows 的显示语言来
+                fresh.ui_scale = screen_scale.suggested()    # 和 read_ui_scale 选的一样
                 _apply_installer_choice(fresh, target.parent)
             return fresh
         try:
@@ -1690,9 +1795,29 @@ class Settings:
             return cls()
 
     def save(self, path: Path | None = None) -> Path:
+        return self.snapshot(path)()
+
+    def snapshot(self, path: Path | None = None) -> Callable[[], Path]:
+        """当场把设置定格成文本，返回「写进硬盘」那一步，可以交给别的线程做。
+
+        落盘（fsync）在硬盘忙的时候能卡好几秒，不能都压在界面线程上。
+        """
         target = path or config_path()
-        target.parent.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(self.to_storage_dict(), ensure_ascii=False, indent=2)
+        order = next(_SNAPSHOTS)
+        return lambda: _write_config(target, payload, order)
+
+
+_SNAPSHOTS = itertools.count(1)
+_WRITE_LOCK = threading.Lock()
+_WRITTEN: dict[Path, int] = {}      # 每个文件已经写到第几份
+
+
+def _write_config(target: Path, payload: str, order: int) -> Path:
+    with _WRITE_LOCK:
+        if order < _WRITTEN.get(target, 0):         # 更新的一份已经写过了：别拿旧的盖回去
+            return target
+        target.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".config-", suffix=".tmp", dir=str(target.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -1713,6 +1838,7 @@ class Settings:
             except OSError:
                 pass
             raise
+        _WRITTEN[target] = order
         return target
 
 
@@ -1747,6 +1873,8 @@ def _clamp_scale(value) -> float:
 
 def read_ui_scale(path: Path | None = None) -> float:
     """只读缩放这一项：建 QApplication 之前就要用，那时还不能走完整加载。"""
+    if path is None and not config_path().is_file():
+        return screen_scale.suggested()         # 全新安装：按屏幕选；存过设置的照旧
     try:
         data = json.loads((path or config_path()).read_text(encoding="utf-8-sig"))
         return _clamp_scale(data.get("ui_scale", 1.0))

@@ -40,6 +40,9 @@ class PluginServices:
     def try_bubble(self, text: str) -> bool:
         return self._engine.show_note(text)
 
+    def note(self, who: str, text: str) -> None:
+        self._engine.emit("plugin_note", {"who": who, "text": text})
+
     def speak(self, text: str) -> bool:
         if not self._engine.tts.enabled:
             return False

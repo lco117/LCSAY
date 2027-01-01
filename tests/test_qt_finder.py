@@ -79,6 +79,19 @@ def test_hidden_row_says_why(win, qtbot):
     assert "没有显示" in win.toast.text()
 
 
+@pytest.mark.parametrize("backend", ["cpu", "alifun"])
+def test_same_name_twice_goes_to_the_one_on_screen(win, backend):
+    """本地和阿里云各有一个「识别模型」，在同一张卡片里，同一时间只显示一个。"""
+    from lcsay.ui.widgets.finder import scan
+
+    win.ctx.settings.asr_backend = backend
+    win.show_page_key("asr")
+    page = win.current_page
+    page._show_backend_note()
+    hits = [e for e in scan(page, "asr", "asr", "语音识别") if e.title == "识别模型"]
+    assert len(hits) == 1 and hits[0].target.isVisibleTo(page), backend
+
+
 def test_words_behind_question_marks_are_found_too(win, qtbot):
     win.pages[page_index("speaker")]
     assert "监听设备" in _open(win, qtbot, "虚拟声卡")              # 这一行后面的「?」
@@ -102,6 +115,34 @@ def test_nothing_found_message(win, qtbot):
     assert win.finder.empty.text() == "没有找到「zzzz」"
     qtbot.keyClick(win.finder.edit, Qt.Key.Key_Return)          # 没得选：回车不动
     assert win.finder.isVisible()
+
+
+def test_actions_run_instead_of_jumping(win, qtbot, monkeypatch):
+    posted: list[str] = []
+    monkeypatch.setattr(win.ctx.bridge, "post", lambda name, _payload: posted.append(name))
+    before = win.stack.currentIndex()
+    assert _open(win, qtbot, "清空聊天气泡")[0] == "清空聊天气泡"
+    qtbot.keyClick(win.finder.edit, Qt.Key.Key_Return)
+    assert posted == ["clear_chatbox"] and win.stack.currentIndex() == before
+    assert not win.finder.isVisible()
+
+
+def test_action_names_follow_the_state(win):
+    from lcsay.ui.quick_actions import quick_actions
+
+    def titles():
+        return [entry.title for entry in quick_actions(win.ctx)]
+
+    s = win.ctx.settings
+    s.tts_enabled = False
+    assert "打开同声传译" in titles() and "停止朗读" not in titles()
+    s.tts_enabled = True
+    assert "关闭同声传译" in titles() and "停止朗读" in titles()
+    s.speaker_view = "window"
+    assert "再看一眼刚才的字幕" not in titles()
+    win.ctx.scenes.save_as("日语")
+    win.ctx.scenes.save_as("英语")
+    assert "切到场景「日语」" in titles() and "切到场景「英语」" not in titles()
 
 
 def test_does_not_cover_a_dialog(win):
@@ -156,3 +197,23 @@ def test_user_words_stay_out_of_the_index(qtbot, tmp_path, monkeypatch):
     window.pages[page_index("hotwords")]
     assert all("绝密词" not in entry.title for entry in window._entries())
     window.allow_close()
+
+
+def test_last_result_looks_in_the_session_history(win, qtbot):
+    from lcsay.engine import Engine
+
+    win.ctx.engine = engine = Engine(lambda: win.ctx.settings, on_event=win.ctx.bridge.post)
+    journal = engine.journal
+    sid = journal.store.new_session()
+    journal.store.add_line(sid, "mic", "芒果汁很好喝")
+    win.toggle_finder()
+    win.finder.edit.setText("芒果")
+    assert win.finder.hits() == ["在会话历史里搜「芒果」"]
+    qtbot.keyClick(win.finder.edit, Qt.Key.Key_Return)
+    page = win.current_page
+    assert page.spec.key == "history" and page.sessions.search.text() == "芒果"
+    qtbot.waitUntil(lambda: sid in page.sessions.hits, timeout=5000)
+    win.toggle_finder()
+    win.finder.edit.setText("清空聊天气泡")                       # 有别的结果时排在最后
+    assert win.finder.hits()[0] == "清空聊天气泡" and "会话历史" in win.finder.hits()[-1]
+    engine.close()

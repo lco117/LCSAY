@@ -1,11 +1,13 @@
 """会话历史与声纹库的落盘层：一个 SQLite 文件 + 两个音频目录。
 
 - 一次启动 = 一个会话；第一句话出现时才建，空会话不留痕。
-- `audio/<会话>/<句号>.wav`：每句的录音，受保留天数与容量上限清理（收藏的会话除外）。
+- `audio/<会话>/<句号>.*`：每句的录音，格式可选（见 `recordings`）。
+  受保留天数与容量上限清理（收藏的会话除外）。
 - `voices/<声纹号>.wav`：声纹的试听片段，只跟着声纹走，不受录音清理影响。
 - 清理只删录音，文字记录留着；要删文字得整场删除。
 
-所有方法线程安全：识别线程写、翻译线程回填、界面线程读。
+所有方法线程安全：写库的线程写、界面线程读。写和读各用一个连接：硬盘忙的时候一次提交
+能卡几十秒，读的人（界面、实时认人）不用跟着等。
 """
 
 from __future__ import annotations
@@ -17,12 +19,15 @@ import sqlite3
 import threading
 import time
 import wave
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from . import history_backup, recordings
 from .paths import data_dir
 from .secrets import harden
 
@@ -32,13 +37,16 @@ RATE = 16000
 DAY_S = 86400.0
 #: 一条 SQL 里最多带几个占位符（老版本 SQLite 上限 999）
 _BATCH = 900
+#: 有人正在写时，卡片汇总最多等这么久去看哪几场动过；等不到就当场重算
+TOUCH_WAIT_S = 0.2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(
     id TEXT PRIMARY KEY, started REAL NOT NULL, ended REAL NOT NULL,
     pinned INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '',
     number INTEGER NOT NULL DEFAULT 0, uid TEXT NOT NULL DEFAULT '',
-    world TEXT NOT NULL DEFAULT '');
+    world TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '',
+    opened REAL NOT NULL DEFAULT 0, closed REAL NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS counters(name TEXT PRIMARY KEY, value INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS lines(
     id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, ts REAL NOT NULL,
@@ -72,6 +80,16 @@ CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAUL
 
 LINE_FIELDS = ("person", "how", "status", "score", "vec", "parts", "seconds", "star", "note",
                "hot", "hotword", "hotorig", "src", "dst")
+
+
+@dataclass
+class Squeezed:
+    """压缩旧录音的结果。"""
+
+    done: int = 0
+    kept: int = 0                    # 读不了、核对不上或压不小，原样留着
+    freed: int = 0                   # 省下多少字节
+    cancelled: bool = False
 
 
 def history_dir() -> Path:
@@ -183,25 +201,113 @@ BEGIN INSERT OR IGNORE INTO touched VALUES('*'); END;
 """
 
 
+class _WriteLock:
+    """写库的锁（可重入）：知道是不是我这个线程拿着；最外层放开之前调一次 `leaving`。"""
+
+    def __init__(self, leaving: Callable[[], None]) -> None:
+        self._lock, self._leaving = threading.RLock(), leaving
+        self._owner, self._depth = 0, 0
+
+    def mine(self) -> bool:
+        return self._owner == threading.get_ident()
+
+    def acquire(self, timeout: float = -1) -> bool:
+        if not self._lock.acquire(timeout=timeout):
+            return False
+        self._owner = threading.get_ident()
+        self._depth += 1
+        return True
+
+    def release(self) -> None:
+        self._depth -= 1
+        try:
+            if not self._depth:
+                self._owner = 0
+                self._leaving()
+        finally:
+            self._lock.release()
+
+    def __enter__(self) -> None:
+        self.acquire()
+
+    def __exit__(self, *_exc: object) -> None:
+        self.release()
+
+
 class HistoryStore:
     def __init__(self, root: Path | None = None) -> None:
         self.root = Path(root) if root is not None else history_dir()
         self.root.mkdir(parents=True, exist_ok=True)
         self.path = self.root / "history.db"
-        self._lock = threading.RLock()
-        self._db = sqlite3.connect(str(self.path), check_same_thread=False, timeout=10.0)
-        self._db.row_factory = sqlite3.Row
+        self._lock = _WriteLock(self._count_changes)
+        self._reader: sqlite3.Connection | None = None      # 只读的连接；None = 和写共用一个
+        self._read_lock = threading.RLock()
         self._details: dict[str, dict] = {}     # 会话 → shares / voices / sample
         self._own_changes = 0                   # 清 touched 记号也算进 total_changes，要减掉
+        self._revision = 0
+        self._last_line = 0                     # 发出去的最后一个句号
+        self._line_lock = threading.Lock()
+        #: 这次打开时发现库坏了、换成了备份：说明换了什么（界面拿它提示一次）
+        self.recovery: history_backup.Recovery | None = None
         with self._lock:
-            self._tune()
-            with self._db:
-                self._db.executescript(SCHEMA)
-                self._migrate()
-            self._db.executescript(_TOUCH)
+            damaged = self.path.with_name(history_backup.MARK).exists()
+            if not damaged:
+                try:
+                    self._open()
+                except sqlite3.DatabaseError as exc:
+                    if not history_backup.is_damaged(exc):
+                        raise
+                    self._db.close()
+                    log.warning("会话历史库坏了（%s），从备份恢复", exc)
+                    damaged = True
+            if damaged:
+                self._recover()
+            self._open_reader()
+            self._last_line = self._newest_line()
         harden(self.path)                      # 里面是说过的话和声纹：只给本人读
         # -wal / -shm 是同一份内容的一部分。收权限要起子进程，第一句话正等着建库：放后台
         threading.Thread(target=self._harden_log, name="history-acl", daemon=True).start()
+
+    def _open(self) -> None:
+        self._db = sqlite3.connect(str(self.path), check_same_thread=False, timeout=10.0)
+        self._db.row_factory = sqlite3.Row
+        self._tune()
+        with self._db:
+            self._db.executescript(SCHEMA)
+            self._migrate()
+        self._db.executescript(_TOUCH)
+
+    def _open_reader(self) -> None:
+        if str(self._db.execute("PRAGMA journal_mode").fetchone()[0]).lower() != "wal":
+            return                              # 没有 WAL（网络盘）：两个连接会互相挡
+        reader = sqlite3.connect(str(self.path), check_same_thread=False, timeout=10.0)
+        reader.row_factory = sqlite3.Row
+        reader.execute("PRAGMA query_only=ON")
+        self._reader = reader
+
+    def _recover(self) -> None:
+        """坏库改名留着，换上备份（没有就新建），再补回坏库里读得出来的。"""
+        kept, when = history_backup.set_aside(self.path)
+        sources = [kept]
+        if when and not history_backup.is_healthy(self.path):
+            log.warning("会话历史的备份也坏了，新建一个库")
+            history_backup.drop_backup(self.path)       # 换上来的就是它的副本，下面改名留着
+            copy, when = history_backup.set_aside(self.path)
+            sources.insert(0, copy)                     # 先补旧的，再拿原来那个库盖上去
+        self._open()
+        with self._db:
+            for source in sources:
+                history_backup.salvage(source, self._db)
+        lines = int(self._db.execute("SELECT COUNT(*) FROM lines").fetchone()[0])
+        self.recovery = history_backup.Recovery(kept, when, lines)
+        log.warning("会话历史已恢复：%d 句；坏掉的库留在 %s", lines, kept)
+
+    def back_up(self, force: bool = False) -> None:
+        """每天备份一次。另开一个连接去读，不挡住正在写的。"""
+        history_backup.back_up(self.path, force=force)
+
+    def drop_backup(self) -> None:
+        history_backup.drop_backup(self.path)
 
     def _harden_log(self) -> None:
         for suffix in ("-wal", "-shm"):
@@ -231,6 +337,11 @@ class HistoryStore:
             self._db.execute("ALTER TABLE sessions ADD COLUMN uid TEXT NOT NULL DEFAULT ''")
         if "world" not in have:
             self._db.execute("ALTER TABLE sessions ADD COLUMN world TEXT NOT NULL DEFAULT ''")
+        if "summary" not in have:         # 「总结这场会话」的结果，跟着会话一起删
+            self._db.execute("ALTER TABLE sessions ADD COLUMN summary TEXT NOT NULL DEFAULT ''")
+        for name in ("opened", "closed"):   # 那次软件是什么时候打开、退出的；0 = 不知道
+            if name not in have:
+                self._db.execute(f"ALTER TABLE sessions ADD COLUMN {name} REAL NOT NULL DEFAULT 0")
         marks = {row["name"] for row in self._db.execute("PRAGMA table_info(lines)")}
         if "star" not in marks:
             self._db.execute("ALTER TABLE lines ADD COLUMN star INTEGER NOT NULL DEFAULT 0")
@@ -263,13 +374,28 @@ class HistoryStore:
         return value
 
     def close(self) -> None:
-        with self._lock:
+        with self._lock, self._read_lock:
+            if self._reader is not None:
+                self._reader.close()
             self._db.close()
 
     # ---------- 底层 ----------
+    @contextmanager
+    def _reading(self) -> Iterator[sqlite3.Connection]:
+        """读库用的连接：别的线程正在写也不用等它。
+
+        自己这个线程正写到一半时用写的那个，才看得见还没提交的。
+        """
+        if self._reader is None or self._lock.mine():
+            with self._lock:
+                yield self._db
+        else:
+            with self._read_lock:
+                yield self._reader
+
     def _rows(self, sql: str, args: Sequence[Any] = ()) -> list[dict]:
-        with self._lock:
-            return [dict(row) for row in self._db.execute(sql, tuple(args)).fetchall()]
+        with self._reading() as db:
+            return [dict(row) for row in db.execute(sql, tuple(args)).fetchall()]
 
     def _one(self, sql: str, args: Sequence[Any] = ()) -> dict | None:
         rows = self._rows(sql, args)
@@ -283,17 +409,31 @@ class HistoryStore:
     @property
     def revision(self) -> int:
         """库里的东西每改一次就变：界面拿它判断要不要重画。"""
-        with self._lock:
-            return self._db.total_changes - self._own_changes
+        return self._revision
+
+    def _count_changes(self) -> None:
+        """写完（已经提交）放开锁之前记下版本：先变版本后提交的话，界面会拿旧内容当新的。"""
+        with suppress(sqlite3.ProgrammingError, AttributeError):    # 关掉了、还没打开
+            self._revision = self._db.total_changes - self._own_changes
 
     def file(self, relative: str) -> Path:
         return self.root / relative
+
+    def audio_file(self, relative: str) -> Path:
+        """录音现在在哪。库从备份恢复过的话，记的可能还是压缩之前的文件名。"""
+        path = self.file(relative)
+        if not path.is_file():
+            for suffix in recordings.SUFFIXES:
+                other = path.with_suffix(suffix)
+                if other.is_file():
+                    return other
+        return path
 
     def _remove_file(self, relative: str) -> None:
         if not relative:
             return
         try:
-            self.file(relative).unlink()
+            self.audio_file(relative).unlink()
         except OSError:
             pass
 
@@ -311,6 +451,10 @@ class HistoryStore:
                     "INSERT INTO sessions(id, started, ended, number) VALUES(?,?,?,?)",
                     (sid, now, now, self._next_number()))
         return sid
+
+    def set_span(self, sid: str, opened: float, closed: float = 0.0) -> None:
+        """记下这一场的软件是什么时候打开、退出的（照片按这段时间找）。"""
+        self._run("UPDATE sessions SET opened=?, closed=? WHERE id=?", (opened, closed, sid))
 
     def session(self, sid: str) -> dict | None:
         row = self._one("SELECT * FROM sessions WHERE id=?", (sid,))
@@ -373,7 +517,7 @@ class HistoryStore:
         visits: dict[str, list[dict]] = {}
         times: dict[str, list[float]] = {}
         ended: dict[str, float] = {}
-        with self._lock:
+        with self._reading():
             for marks, part in _batches(sids):
                 for e in self._rows("SELECT * FROM events WHERE kind='world' AND session IN "
                                     f"({marks}) ORDER BY ts, id", part):
@@ -390,7 +534,7 @@ class HistoryStore:
     def _name_worlds(self, *items: dict) -> None:
         """有进房记录时：自动名用说话最多的那个世界，`worlds` 是去过几个。"""
         names: dict[str, dict[str, None]] = {}
-        with self._lock:
+        with self._reading():
             for marks, part in _batches([item["id"] for item in items]):
                 for r in self._rows("SELECT session, name FROM events WHERE kind='world' AND "
                                     f"session IN ({marks}) ORDER BY ts, id", part):
@@ -477,18 +621,18 @@ class HistoryStore:
             seconds = float(item.get("seconds") or 0.0)
             if not 0 <= seconds < 86400:
                 seconds = 0.0
-            cursor = self._db.execute(
-                "INSERT INTO lines(session, ts, channel, src, dst, seconds, person, how, status, "
-                "parts) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                (sid, ts, str(item["channel"]), str(item.get("src") or ""),
+            line = self.claim_line()
+            self._db.execute(
+                "INSERT INTO lines(id, session, ts, channel, src, dst, seconds, person, how, "
+                "status, parts) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (line, sid, ts, str(item["channel"]), str(item.get("src") or ""),
                  str(item.get("dst") or ""), seconds, person, str(item.get("how") or ""),
                  str(item.get("status") or ""),
                  json.dumps(parts, ensure_ascii=False) if parts else ""))
             wav = item.get("wav")
             wav = wav() if callable(wav) else wav          # 可以是按需取字节的函数
             if wav:
-                line = int(cursor.lastrowid or 0)
-                relative = f"audio/{sid}/{line}.wav"
+                relative = f"audio/{sid}/{line}{item.get('suffix') or '.wav'}"
                 path = self.file(relative)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(wav)
@@ -499,8 +643,9 @@ class HistoryStore:
 
     def sessions(self, person: int | None = None, since: float = 0.0,
                  search: str = "", favorite: bool = False,
-                 detail: bool = True) -> list[dict]:
-        """会话卡片要的全部汇总，新的在前。`search` 找会话名、编号、人名、原文和译文。
+                 detail: bool = True, hits: bool = False) -> list[dict]:
+        """会话卡片要的全部汇总，新的在前。`search` 找会话名、编号、人名、原文和译文；
+        `hits=True` 时多给 `hits` / `hit`（见 `_add_hits`，要把对得上的会话整场扫一遍）。
 
         `detail=False` 不带 `shares` / `voices` / `sample`（要扫每一句）：列表只给
         实际显示的那几场用 `add_details` 补上，会话多了也不卡界面。
@@ -516,6 +661,7 @@ class HistoryStore:
         if text:
             like = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             found = ["s.title LIKE ? ESCAPE '\\'",
+                     "s.summary LIKE ? ESCAPE '\\'",
                      "s.world LIKE ? ESCAPE '\\'",
                      "EXISTS(SELECT 1 FROM events e WHERE e.session=s.id AND e.kind='world' "
                      "AND e.name LIKE ? ESCAPE '\\')",
@@ -523,13 +669,13 @@ class HistoryStore:
                      "(l.src LIKE ? ESCAPE '\\' OR l.dst LIKE ? ESCAPE '\\'))",
                      "EXISTS(SELECT 1 FROM lines l JOIN people p ON p.id=l.person "
                      "WHERE l.session=s.id AND p.name LIKE ? ESCAPE '\\')"]
-            args += [like] * 6
+            args += [like] * 7
             digits = text.removeprefix("#").strip()
             if digits.isascii() and digits.isdigit() and len(digits) < 10:
                 found.append("s.number=?")
                 args.append(int(digits))
             where.append("(" + " OR ".join(found) + ")")
-        with self._lock:
+        with self._reading():
             out = self._rows(f"SELECT s.* FROM sessions s WHERE {' AND '.join(where)} "
                              "ORDER BY s.started DESC", args)
             counts: dict[str, dict] = {}
@@ -542,20 +688,40 @@ class HistoryStore:
                     counts[r.pop("session")] = r
             for item in out:
                 item.update(counts.get(item["id"]) or {"lines": 0, "bytes": 0, "recorded": 0})
+            if text and hits:
+                self._add_hits(out, like)
             self._name_worlds(*out)
             if detail:
                 self.add_details(out)
         return out
 
+    def _add_hits(self, items: Sequence[dict], like: str) -> None:
+        """搜字时：每场有几句对得上（`hits`）、最近的一句是什么（`hit`：原文、译文）。"""
+        found: dict[str, dict] = {}
+        for marks, part in _batches([item["id"] for item in items]):
+            for r in self._rows(
+                    "SELECT session, COUNT(*) AS hits, MAX(id), src, dst FROM lines "
+                    f"WHERE session IN ({marks}) AND (src LIKE ? ESCAPE '\\' "
+                    "OR dst LIKE ? ESCAPE '\\') GROUP BY session", [*part, like, like]):
+                found[r["session"]] = r
+        for item in items:
+            row = found.get(item["id"])
+            item["hits"] = row["hits"] if row else 0
+            item["hit"] = (row["src"], row["dst"]) if row else ("", "")
+
     def add_details(self, items: Sequence[dict]) -> None:
         """给 `sessions(detail=False)` 出来的会话就地补上 `shares` / `voices` / `sample`。"""
-        with self._lock:
-            # 同一线程正写到一半（导入时回调里来读）：清记号会把人家的事务提前提交，
-            # 读到的也可能要回滚——当场算，不碰缓存
-            busy = self._db.in_transaction
-            if not busy:
-                self._forget_touched()
-            cache = {} if busy else self._details
+        # 同一线程正写到一半（导入时回调里来读）：清记号会把人家的事务提前提交，
+        # 读到的也可能要回滚——当场算，不碰缓存。别的线程写得慢、等不到时也一样
+        writing = self._lock.mine()
+        with self._reading():
+            cache: dict[str, dict] = {}
+            if not writing and self._lock.acquire(timeout=TOUCH_WAIT_S):
+                try:
+                    self._forget_touched()
+                    cache = self._details
+                finally:
+                    self._lock.release()
             ids = [item["id"] for item in items if item["id"] not in cache]
             shares = self._shares_many(ids)
             voices = self._voices_many(ids)
@@ -623,9 +789,9 @@ class HistoryStore:
         known = {r["id"] for r in self._rows("SELECT id FROM people WHERE number>0")}
         out: dict[str, list[tuple[float, list[tuple[str, int]]]]] = {}
         rows: list = []
-        with self._lock:                    # 要扫每一句：直接用游标的行，不逐行转成字典
+        with self._reading() as db:         # 要扫每一句：直接用游标的行，不逐行转成字典
             for marks, batch in _batches(sids):
-                rows += self._db.execute(
+                rows += db.execute(
                     "SELECT session, ts, channel, person, parts FROM lines "
                     f"WHERE session IN ({marks}) ORDER BY session, ts, id", batch).fetchall()
         for session, ts, channel, person, raw in rows:
@@ -648,6 +814,9 @@ class HistoryStore:
     def rename_session(self, sid: str, title: str) -> None:
         """空串 = 回到自动起的名字。"""
         self._run("UPDATE sessions SET title=? WHERE id=?", (title.strip(), sid))
+
+    def set_summary(self, sid: str, text: str) -> None:
+        self._run("UPDATE sessions SET summary=? WHERE id=?", (text.strip(), sid))
 
     def set_world(self, sid: str, world: str) -> None:
         """会话的自动名：只记第一个，之后换世界不改。"""
@@ -679,13 +848,32 @@ class HistoryStore:
                 self.delete_person(row["id"])
 
     # ---------- 句子 ----------
+    def _newest_line(self) -> int:
+        """库里用过的最大句号（删掉的也算）。"""
+        row = self._one("SELECT MAX((SELECT COALESCE(MAX(id),0) FROM lines), COALESCE((SELECT seq "
+                        "FROM sqlite_sequence WHERE name='lines'),0)) AS n")
+        return int(row["n"]) if row else 0
+
+    def claim_line(self) -> int:
+        """先占一个句号，过后交给 `add_line`：不用等写完就知道是第几句。"""
+        with self._line_lock:
+            self._last_line += 1
+            return self._last_line
+
     def add_line(self, sid: str, channel: str, src: str, ts: float | None = None,
-                 seconds: float = 0.0) -> int:
+                 seconds: float = 0.0, line: int = 0) -> int:
+        """`line`：`claim_line` 占好的句号；不给就现占一个。返回真正用上的。"""
         now = time.time() if ts is None else float(ts)
+        sql = "INSERT INTO lines(id, session, ts, channel, src, seconds) VALUES(?,?,?,?,?,?)"
         with self._lock:
-            line = self._run(
-                "INSERT INTO lines(session, ts, channel, src, seconds) VALUES(?,?,?,?,?)",
-                (sid, now, channel, src, seconds))
+            line = line or self.claim_line()
+            try:
+                self._run(sql, (line, sid, now, channel, src, seconds))
+            except sqlite3.IntegrityError:      # 另开的一个 LCSAY 用同一个库，抢先占了
+                with self._line_lock:
+                    self._last_line = max(self._last_line, self._newest_line())
+                line = self.claim_line()
+                self._run(sql, (line, sid, now, channel, src, seconds))
             self._run("UPDATE sessions SET ended=MAX(ended, ?) WHERE id=?", (now + seconds, sid))
         return line
 
@@ -696,23 +884,28 @@ class HistoryStore:
             self._run("UPDATE lines SET dst = CASE WHEN dst='' THEN ? ELSE dst || ' ' || ? END "
                       "WHERE id=?", (text, text, line))
 
-    def save_audio(self, line: int, pcm: np.ndarray) -> str:
+    def save_audio(self, line: int, pcm: np.ndarray, fmt: str = "wav") -> str:
         row = self.line(line)
         if row is None:
             return ""
-        relative = f"audio/{row['session']}/{line}.wav"
-        size = write_wav(self.file(relative), pcm)
+        path = recordings.save(self.root / "audio" / str(row["session"]), str(line), pcm, fmt)
+        relative = f"audio/{row['session']}/{path.name}"
+        size = path.stat().st_size
         self._run("UPDATE lines SET audio=?, audio_bytes=?, seconds=? WHERE id=?",
                   (relative, size, len(pcm) / RATE, line))
         return relative
+
+    def settle(self, line: int, lead: float, seconds: float) -> None:
+        """声音掐头去尾之后：真正开口的时刻往后挪 `lead` 秒，时长也改准。"""
+        self._run("UPDATE lines SET ts=ts+?, seconds=? WHERE id=?", (lead, seconds, line))
 
     def load_audio(self, line: int) -> np.ndarray | None:
         row = self.line(line)
         if row is None or not row["audio"]:
             return None
         try:
-            return read_wav(self.file(row["audio"]))
-        except (OSError, wave.Error, EOFError) as exc:
+            return recordings.read(self.audio_file(row["audio"]))
+        except OSError as exc:
             log.info("读录音失败：%s", exc)
             return None
 
@@ -806,6 +999,14 @@ class HistoryStore:
         row = self._one("SELECT COUNT(*) AS n FROM lines WHERE person=? AND how='tag'", (pid,))
         return int(row["n"]) if row else 0
 
+    def heard_lines(self, count: int) -> list[dict]:
+        """最近自动认出是谁、声纹也留着的句子（用户指认的不在内），新的在前。"""
+        return self._rows(
+            "SELECT id, session, person, how, status, score, seconds, vec FROM lines "
+            "WHERE vec IS NOT NULL AND person IS NOT NULL AND how IN ('auto','tag','room') "
+            "ORDER BY id DESC LIMIT ?",
+            (count,))
+
     def recent_lines(self, pid: int, sid: str, count: int) -> list[int]:
         """他这一场最近说的几句（句号）。"""
         return [row["id"] for row in self._rows(
@@ -849,14 +1050,6 @@ class HistoryStore:
             if row["library"]:
                 self.set_library(target)
             self._run("DELETE FROM people WHERE id=?", (source,))
-
-    def move_voice(self, source: int, target: int, sid: str) -> None:
-        """声音认错了人：声纹和这一场凭声音标的句子改归 `target`，其余的还是 `source` 的。"""
-        with self._lock:
-            self._run("UPDATE prints SET person=? WHERE person=?", (target, source))
-            self._run("UPDATE lines SET person=? WHERE person=? AND session=? AND how='auto'",
-                      (target, source, sid))
-            self.set_library(source, False)
 
     def delete_person(self, pid: int) -> None:
         with self._lock:
@@ -919,6 +1112,9 @@ class HistoryStore:
         self._run("INSERT INTO meta(key, value) VALUES(?,?) "
                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
 
+    def set_print_person(self, print_id: int, pid: int) -> None:
+        self._run("UPDATE prints SET person=? WHERE id=?", (pid, print_id))
+
     def set_print_vec(self, print_id: int, vec: np.ndarray) -> None:
         self._run("UPDATE prints SET vec=? WHERE id=?", (pack_vec(vec), print_id))
 
@@ -965,6 +1161,89 @@ class HistoryStore:
     def audio_bytes(self) -> int:
         row = self._one("SELECT COALESCE(SUM(audio_bytes),0) AS n FROM lines")
         return int(row["n"]) if row else 0
+
+    @staticmethod
+    def _squeezable(fmt: str) -> str:
+        """还能压成 `fmt` 的旧录音，写成 SQL 条件。"""
+        return " OR ".join(f"audio LIKE '%{suffix}'" for suffix in recordings.sources(fmt)) or "0"
+
+    def squeezable(self, fmt: str) -> tuple[int, int, float]:
+        """还能压成 `fmt` 的旧录音：(句数, 字节数, 秒数)。"""
+        row = self._one("SELECT COUNT(*) AS n, COALESCE(SUM(audio_bytes),0) AS b, "
+                        "COALESCE(SUM(seconds),0) AS s FROM lines "
+                        f"WHERE {self._squeezable(fmt)}") or {"n": 0, "b": 0, "s": 0}
+        return int(row["n"]), int(row["b"]), float(row["s"])
+
+    def squeeze(self, fmt: str, pace: Callable[[int, float], None] | None = None,
+                cancel: Callable[[], bool] | None = None,
+                out: Squeezed | None = None) -> Squeezed:
+        """把旧录音压成 `fmt`。随时能停，停在哪都不丢录音，下次接着压。
+
+        一句一句来：写好新文件、读回来核对、库里改名，最后才删原文件。每压完一句调一次
+        `pace(原文件字节数, 用了几秒)`，歇多久由它定。
+        """
+        out = Squeezed() if out is None else out
+        stuck: list[Path] = []
+        last = 0
+        while rows := self._rows(                # 一次只取一小批，读库的人不用等
+                f"SELECT id, audio, audio_bytes FROM lines WHERE id>? AND "
+                f"({self._squeezable(fmt)}) ORDER BY id LIMIT 200", (last,)):
+            for row in rows:
+                if cancel is not None and cancel():
+                    out.cancelled = True
+                    break
+                began = time.monotonic()
+                last = row["id"]
+                old = self.file(row["audio"])
+                size = self._squeeze_one(row, old, fmt)
+                if size:
+                    out.done += 1
+                    out.freed += int(row["audio_bytes"]) - size
+                    if not self._unlinked(old):
+                        stuck.append(old)
+                else:
+                    out.kept += 1
+                if pace is not None:
+                    pace(int(row["audio_bytes"]), time.monotonic() - began)
+            if out.cancelled:
+                break
+        for path in stuck:                       # 刚才正在回放，删不掉的
+            if not self._unlinked(path):
+                log.info("压缩后原录音没删掉：%s", path.name)
+        return out
+
+    @staticmethod
+    def _unlinked(path: Path) -> bool:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            return False
+        return True
+
+    def _squeeze_one(self, row: dict, old: Path, fmt: str) -> int:
+        """压一句，返回新文件的字节数；0 = 没动。"""
+        form = recordings.FORMATS[fmt]
+        new = old.with_suffix(form.suffix)
+        try:
+            raw = old.read_bytes()
+            before = recordings.decode(raw, old.suffix)
+            data = recordings.encode(before, fmt)
+            if len(data) >= len(raw) or not recordings.same_sound(
+                    before, recordings.decode(data, form.suffix), exact=fmt == "flac"):
+                return 0
+            recordings.write(new, data)
+        except (OSError, RuntimeError, ValueError, ImportError) as exc:
+            log.info("这句录音没压缩：%s（%s）", row["audio"], exc)
+            return 0
+        relative = str(Path(row["audio"]).with_suffix(form.suffix).as_posix())
+        with self._lock, self._db:
+            changed = self._db.execute(
+                "UPDATE lines SET audio=?, audio_bytes=? WHERE id=? AND audio=?",
+                (relative, len(data), row["id"], row["audio"])).rowcount
+        if not changed:                          # 压的时候这句被清理或删掉了
+            self._unlinked(new)
+            return 0
+        return len(data)
 
     def _drop_audio(self, rows: Iterable[dict]) -> int:
         freed = 0

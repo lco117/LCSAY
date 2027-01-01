@@ -1,6 +1,7 @@
 """第二路（系统声音）：投递、收尾、门限只作用于麦克风。"""
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -8,6 +9,7 @@ import numpy as np
 from lcsay.engine import CaptionService, Engine, rolling_config
 from lcsay.settings import Settings
 from lcsay.stream_asr import RollingConfig
+from lcsay.vrchat_log import Room
 
 
 def make_engine(settings: Settings | None = None):
@@ -257,7 +259,7 @@ def test_rolling_config_follows_shared_settings():
 def test_speaker_and_mic_build_identical_caption_config(monkeypatch):
     """两条通道的滚动解码参数是同一份：同一句话在两个窗口里出字一样快。
     只有定稿静音各用各的（扬声器用「句界静音」，游戏语音的停顿习惯和人说话不同），
-    找回被盖掉的话只在扬声器这边做，短句不听语气只在麦克风这边。"""
+    找回被盖掉的话、停在句号上就不听语气只在扬声器这边做，短句不听语气只在麦克风这边。"""
     settings = Settings()
     settings.live_caption = True
     settings.caption_window_s = 9.0
@@ -272,6 +274,7 @@ def test_speaker_and_mic_build_identical_caption_config(monkeypatch):
         assert engine._speaker_rolling.cfg.min_silence_ms == settings.speaker_vad_silence_ms
         expected.min_silence_ms = float(settings.speaker_vad_silence_ms)
         expected.rescue_lost = True             # 几个人抢话只在这一路有
+        expected.long_s = 4.5                   # 窗口上限 9 秒的一半：说得太长时在句号处断
         assert engine._speaker_rolling.cfg == expected
         caption = CaptionService(engine)
         caption.begin(deliver=False)
@@ -279,6 +282,7 @@ def test_speaker_and_mic_build_identical_caption_config(monkeypatch):
             assert caption._rolling is not None
             assert caption._rolling.cfg.min_silence_ms == 500
             expected.min_silence_ms, expected.rescue_lost = 500.0, False
+            expected.trust_stop = False         # 自己说话停在句号上也照旧听语气
             expected.hold_from_ms = 1000.0      # 听语气断句：短句听不准，麦克风这边不问
             assert caption._rolling.cfg == expected
         finally:
@@ -332,6 +336,34 @@ def test_final_goes_into_translation_as_speaker_channel():
     name, payload = events[-2]
     assert name == "speaker_caption" and payload["final"] is True
     assert events[-1][0] == "asr" and events[-1][1]["channel"] == "speaker"
+
+
+def test_in_a_room_for_two_the_other_person_is_named_while_speaking(monkeypatch):
+    engine, events, settings = make_engine()
+    engine.feed_sentence = lambda *_a, **_k: None
+    settings.speaker_id_enabled = settings.voiceprint_consent = True
+    settings.history_enabled = False                # 后台记历史会改掉后面用例的认人设置
+    room = [Room("猫咖", ("阿月",), 1.0)]
+    monkeypatch.setattr(engine.journal.roster, "room", lambda: room[0])
+
+    def names() -> list[tuple[str, bool]]:
+        got = [(p["name"], p["final"]) for n, p in events if n == "speaker_name_guess"]
+        events.clear()
+        return got
+
+    engine._on_speaker_partial("你好", "")
+    engine._on_speaker_final("你好呀")
+    assert names() == []                            # 听的是整个系统：说不定是别的程序里的人
+    engine._speaker_only = "VRChat.exe"
+    engine._on_speaker_partial("你好", "")
+    engine._on_speaker_final("你好呀")
+    assert names() == [("阿月", False), ("阿月", True)]
+    engine._on_speaker_partial("我", "")
+    room[0] = Room("猫咖", ("Bob", "阿月"), 1.0)
+    engine._on_speaker_final("我也来了")
+    assert names() == [("阿月", False), ("", True)]       # 说到一半进来了别人：撤回
+    engine._on_speaker_final("人多了")
+    assert names() == []
 
 
 def test_the_next_speaker_is_named_only_after_the_line_is_final():
@@ -522,7 +554,7 @@ def test_direction_and_name_follow_the_line_without_live_captions(monkeypatch):
     monkeypatch.setattr(engine, "mark_overlap", lambda *_a: None)
     engine._names = SimpleNamespace(
         hear=lambda _p: None, quiet=lambda: None, cut=lambda: next(cuts),
-        finish=lambda line, src, sentence: named.append((line, src, sentence)))
+        finish=lambda line, src, sentence, only: named.append((line, src, sentence, only)))
     engine._speaker_seg = FakeSegmenter([FakeSegment()])
     for left, right in ((0.3, 0.1), (0.1, 0.3)):            # 甲在左边说完，乙马上在右边说
         engine._spatial.feed(left, right, 0.064)
@@ -533,7 +565,32 @@ def test_direction_and_name_follow_the_line_without_live_captions(monkeypatch):
     spots = [data for name, data in events if name == "speaker_spatial"]
     assert [spot["pan"] < 0 for spot in spots] == [True, False]
     assert all(spot["final"] and spot["line"] == 7 for spot in spots)
-    assert named == [(7, "你好。", "甲的名牌"), (7, "你好。", "乙的名牌")]
+    assert named == [(7, "你好。", "甲的名牌", ""), (7, "你好。", "乙的名牌", "")]
+
+
+def test_a_room_for_two_is_checked_when_the_sentence_is_cut(monkeypatch):
+    """没开实时字幕：房间里有谁按说话那会儿算，字认出来时有人进出都不影响。"""
+    engine, events, settings = make_engine()
+    settings.spatial_read_name = True
+    settings.history_enabled = False                # 后台记历史会改掉后面用例的认人设置
+    engine._speaker_only = "VRChat.exe"
+    jobs: list[SimpleNamespace] = []
+    queue = SimpleNamespace(submit=lambda _c, pcm, meta: jobs.append(
+        SimpleNamespace(pcm=pcm, meta=meta)))
+    monkeypatch.setattr(engine, "_ensure_asr_queue", lambda: queue)
+    monkeypatch.setattr(engine, "feed_sentence", lambda *_a, **_k: None)
+    then = time.time() - 60
+    for room in (Room("猫咖", ("阿月",), then), Room("猫咖", ("Bob", "阿月"), then),
+                 Room("猫咖", ("阿月",), then, changed_at=time.time() - 1)):    # Bob 刚走
+        monkeypatch.setattr(engine.journal.roster, "room", lambda room=room: room)
+        engine._submit_segment(FakeSegment())
+    monkeypatch.setattr(engine.journal.roster, "room", Room)
+    named = []
+    for job in jobs:
+        events.clear()
+        engine._on_asr_result("speaker", job, SimpleNamespace(text="你好。"))
+        named.append([p["name"] for n, p in events if n == "speaker_name_guess"])
+    assert named == [["阿月"], [], []]
 
 
 def test_new_language_packs_reach_name_reading_without_a_restart(monkeypatch):

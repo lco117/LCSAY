@@ -31,7 +31,7 @@
 ### 数据边界（哪一段出网）
 
 用本地识别时这条链上**只有翻译那一步出网**，发出去的是识别后的文本，不是音频。两处例外：Edge
-在线识别（默认不用）发音频给微软，在线朗读（默认关）发译文给微软或 Fish Audio（更新检查与按需下载是链外的联网，见
+在线识别（默认不用）发音频给微软，在线朗读（默认关）发译文给微软、Fish Audio、DeepSeek 或阿里云（更新检查与按需下载是链外的联网，见
 SECURITY.md）。本地识别的链路：
 
 ```
@@ -166,11 +166,20 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 | `probes.py` | 侧边栏状态点的判定与 UDP 端口归属查询 |
 | `ui/` | PySide6 界面（见下节） |
 | `journal.py` / `history_store.py` | 会话历史：记录队列 / SQLite、录音与保留清理 |
+| `history_backup.py` | 会话历史库每日备份、损坏后恢复 |
 | `history_insights.py` | 统计页从会话历史现算的时段、语言、常聊的人和常去的世界 |
-| `tts.py` / `tts_voices.py` / `tts_online.py` / `tts_route.py` | 朗读服务 / Windows 语音 / Edge 与 Fish Audio / 虚拟声卡输出、麦克风直通、监听 |
+| `tts.py` / `tts_voices.py` / `tts_online.py` / `tts_ali.py` / `tts_local.py` / `tts_route.py` | 朗读服务 / Windows 语音 / Edge、Fish Audio 与 DeepSeek / 阿里云百炼 / 本机小模型 / 虚拟声卡输出、麦克风直通、监听 |
 | `speakers.py` / `voiceprint.py` / `speaker_models.py` | 认人与手动标记 / 声纹与分段推理 / 模型下载 |
 | `vbcable.py` | VB-CABLE 驱动包下载、核对、打开官方安装程序 |
 | `vrchat_log.py` | 只读 VRChat 本机日志：当前世界、房间名单与进出事件（默认关；换世界记进历史，别人进出另有开关） |
+| `phrases.py` / `ui/phrase_menu.py` | 常用语：存取规则 / 发出去、存下来和首页 ☆ 的菜单 |
+| `history_page.py` / `ui/history/page_card.py` | 把一场会话写成一个网页（不联网、全部转义、CSP 锁死）/ 选要不要名字和照片的弹窗 |
+| `ui/text_units.py` | Python 和 Qt 数字符位置的换算；位置交给 Qt 或从 Qt 拿来切字符串时都要用 |
+| `ui/pictures.py` | 挑背景图片；能选的格式和打包时留的 Qt 图片插件要对上（`packaging/qt_trim.py`） |
+| `ui/talk_card.py` / `ui/history/talk_image.py` | 把一段对话画成图片 / 选句数和开关的弹窗；和统计图片共用 `ui/dialogs/image_panel.py` |
+| `vrchat_photos.py` / `ui/history/photos.py` | 按文件名里的时间找 VRChat 照片 / 聊天记录里的缩略图，后台读 |
+| `mt_context.py` / `follow_lang.py` / `mention.py` | 翻译时参考的前几句 / 气泡语言跟着对方换 / 听到自己的名字 |
+| `highlights.py` | 更新之后「多了什么」的内容；发新版时改这里 |
 | `playback.py` | 历史录音回放 |
 | `vr/`、`ui/vr/` | SteamVR 叠加层：检测与 OpenVR 封装、手势判定、画面与空间的几何换算；纹理上传、VR 悬浮条、框选翻译、扬声器窗口、主窗口投进仪表盘。所有 OpenVR 调用在主线程 |
 | `models.py` | 模型定位、断点续传 |

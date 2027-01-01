@@ -115,7 +115,7 @@ def count_marks(store: HistoryStore) -> tuple[int, int]:
 
 
 def export_marks(store: HistoryStore, dest: str | os.PathLike[str], with_audio: bool) -> int:
-    """把标记过的句子写成一个 zip：samples.jsonl，勾选后还有 audio/<编号>.wav。
+    """把标记过的句子写成一个 zip：samples.jsonl，勾选后还有 audio/<编号>.*。
 
     不含说话人、声纹、批注和译文以外的会话信息。返回写入的句数。
     """
@@ -135,9 +135,9 @@ def export_marks(store: HistoryStore, dest: str | os.PathLike[str], with_audio: 
                     "channel": row["channel"], "ts": row["ts"],
                 }
                 if with_audio:
-                    source = store.file(row["audio"]) if row["audio"] else None
+                    source = store.audio_file(row["audio"]) if row["audio"] else None
                     if source is not None and source.is_file():
-                        name = f"audio/{row['id']}.wav"
+                        name = f"audio/{row['id']}{source.suffix}"
                         pack.write(source, name)
                         item["audio"] = name
                 out.append(json.dumps(item, ensure_ascii=False))

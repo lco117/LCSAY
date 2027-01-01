@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import re
+import tarfile
 import zipfile
 
 import pytest
@@ -11,6 +13,25 @@ from lcsay import local_models, ocr_models
 from lcsay.downloader import UnsafeArchive
 
 HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+def _write_archive(target, files: dict[str, bytes]) -> None:
+    """按这个系统的包格式写一个压缩包。"""
+    if target.name.endswith(".zip"):
+        with zipfile.ZipFile(target, "w") as archive:
+            for name, data in files.items():
+                archive.writestr(name, data)
+        return
+    with tarfile.open(target, "w:gz") as archive:
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size, info.mode = len(data), 0o755
+            archive.addfile(info, io.BytesIO(data))
+
+
+#: 程序在包里的位置（Linux 的包多一层目录）
+SERVER = ("llama-server.exe" if local_models.RUNTIME_ASSET_KEY.startswith("win")
+          else f"llama-{local_models.RUNTIME_TAG}/llama-server")
 
 
 def test_every_model_and_runtime_has_pinned_size_and_hash():
@@ -64,16 +85,14 @@ def test_ensure_runtime_refuses_zip_slip_archive(tmp_path, monkeypatch):
     (tmp_path / "runtime").mkdir()
 
     def fake_download(url, target, size, sha256, **_kw):
-        with zipfile.ZipFile(target, "w") as archive:
-            archive.writestr("llama-server.exe", b"MZ")
-            archive.writestr("../../evil.dll", b"x")
+        _write_archive(target, {SERVER: b"MZ", "../../evil.dll": b"x"})
         return target
 
     monkeypatch.setattr(local_models, "_download", fake_download)
     with pytest.raises(UnsafeArchive):
         local_models.ensure_runtime()
     assert not (tmp_path / "evil.dll").exists()
-    assert not list((tmp_path / "runtime").rglob("llama-server.exe"))
+    assert not list((tmp_path / "runtime").rglob("llama-server*"))
 
 
 def test_ensure_runtime_extracts_good_archive_and_removes_zip(tmp_path, monkeypatch):
@@ -83,12 +102,12 @@ def test_ensure_runtime_extracts_good_archive_and_removes_zip(tmp_path, monkeypa
 
     def fake_download(url, target, size, sha256, **_kw):
         seen.update(url=url, size=size, sha256=sha256)
-        with zipfile.ZipFile(target, "w") as archive:
-            archive.writestr("llama-server.exe", b"MZ")
+        _write_archive(target, {SERVER: b"MZ"})
         return target
 
     monkeypatch.setattr(local_models, "_download", fake_download)
     result = local_models.ensure_runtime()
     assert result["ok"] and result["tag"] == local_models.RUNTIME_TAG
     assert HEX64.fullmatch(seen["sha256"]) and seen["size"] > 0     # 钉值确实传进了下载器
-    assert not list((tmp_path / "runtime").rglob("*.zip"))
+    assert result["exe"].endswith(SERVER.rsplit("/", 1)[-1])
+    assert not [p for p in (tmp_path / "runtime").rglob("*") if p.suffix in (".zip", ".gz")]

@@ -281,14 +281,14 @@ def test_cannot_connect_reports_once():
     stream = make_stream(factory)
     stream._on_chunk(LOUD)
     stream._on_chunk(LOUD)
-    assert len(stream.errors_seen) == 1 and stream.errors == 2
-    assert not stream._in_turn and not stream._preroll
+    assert len(stream.errors_seen) == 1 and stream.errors == 1     # 第二块还没到重试的时候
+    assert not stream._in_turn and stream._preroll_n == 2 * LOUD.size       # 说的话先留着
 
     def boom(_m):
         raise RuntimeError
 
     stream.on_error = boom
-    stream._last_error_at = 0.0
+    stream._shown_at = -1e9
     stream._error("x")
 
 
@@ -335,8 +335,8 @@ def test_old_warm_connection_is_recycled(monkeypatch):
     stream._begin_turn()
     assert factory.made[0].closed and len(factory.made) == 2
     stream._drop("x")
+    stream._retry_at = 0.0
     stream._prepare_warm()
-    stream._last_error_at = 0.0
     stream._refresh_warm()
     assert factory.made[-2].closed
 
