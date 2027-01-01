@@ -30,7 +30,7 @@ PHOTO_MAX_H = 640.0
 SRC_PX, DST_PX, NAME_PX = 36, 30, 26
 NEAR = 14.0                     # 同一个人接着说
 APART = 34.0                    # 换了人
-LOGO_H = 46.0
+LOGO_H = 68.0
 
 
 @dataclass(frozen=True)

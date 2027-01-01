@@ -127,7 +127,7 @@ def _picture(d: _Pen) -> None:
     d.box(228, 48, 18, 18, "#4da3ff", 9)
     d.box(132, 47, 90, 22, t.accent, 9, alpha=0.28)
     d.text(140, 49, 80, "Good idea!", t.text, 11)
-    draw_logo(d.p, QRectF(70, 90, 15 * LOGO_RATIO, 15), t.is_dark)
+    draw_logo(d.p, QRectF(70, 87, 22 * LOGO_RATIO, 22), t.is_dark)
     d.text(150, 90, 100, "lcsay.lamacoco.live", t.dim, 8,
            align=int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter))
 
