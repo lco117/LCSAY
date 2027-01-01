@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+import sys
 
 from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer
 from PySide6.QtGui import QCursor, QGuiApplication, QKeySequence, QShortcut
@@ -35,6 +36,10 @@ SAVED_MS = 1500             # 存下一句后 ☆ 亮多久
 
 
 def foreground_window() -> int:
+    if sys.platform == "linux":
+        from ..linux import x11
+
+        return x11.foreground_window()
     if os.name != "nt":
         return 0
     try:
@@ -46,6 +51,11 @@ def foreground_window() -> int:
 
 
 def bring_to_front(handle: int) -> None:
+    if sys.platform == "linux":
+        from ..linux import x11
+
+        x11.activate(handle)
+        return
     if os.name != "nt" or not handle:
         return
     try:

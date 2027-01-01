@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -188,6 +189,10 @@ def set_clipboard(text: str) -> bool:
 
 
 def _write_clipboard(text: str) -> bool:
+    if sys.platform == "linux":
+        from .linux.desktop import set_clipboard as write
+
+        return write(text)
     try:
         import ctypes
         from ctypes import wintypes
@@ -232,6 +237,10 @@ def _write_clipboard(text: str) -> bool:
 
 def held_modifier() -> bool:
     """Ctrl / Alt / Shift / Win 有没有正按着：按着时发 Ctrl+V 会变成别的快捷键。"""
+    if sys.platform == "linux":
+        from .linux import x11
+
+        return x11.held_modifier()
     try:
         import ctypes
 
@@ -253,6 +262,10 @@ def wait_release(timeout: float) -> bool:
 
 def foreground_window() -> int:
     """正在打字的窗口的句柄；取不到（比如正在切换）返回 0。"""
+    if sys.platform == "linux":
+        from .linux import x11
+
+        return x11.foreground_window()
     try:
         import ctypes
         from ctypes import wintypes
@@ -266,6 +279,10 @@ def foreground_window() -> int:
 
 def foreground_is_mine() -> bool:
     """正在打字的窗口是不是 LCSAY 自己的。"""
+    if sys.platform == "linux":
+        from .linux import x11
+
+        return x11.foreground_is_mine()
     try:
         import ctypes
         import os
@@ -283,6 +300,10 @@ def foreground_is_mine() -> bool:
 
 def send_ctrl_v() -> bool:
     """向前台窗口发一次 Ctrl+V（keybd_event，够用且不需要额外依赖）。"""
+    if sys.platform == "linux":
+        from .linux import x11
+
+        return x11.send_ctrl_v()
     try:
         import ctypes
 

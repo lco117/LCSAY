@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import io
+import sys
+import tarfile
 import threading
 import urllib.error
 import urllib.request
@@ -242,3 +245,46 @@ def test_safe_extract_extracts_normal_archive(tmp_path):
     path = _zip(tmp_path, {"llama/llama-server.exe": b"MZ", "llama/ggml.dll": b"d"})
     safe_extract(path, tmp_path / "out", max_total_bytes=1 << 20)
     assert (tmp_path / "out" / "llama" / "llama-server.exe").read_bytes() == b"MZ"
+
+
+def _tar(tmp_path, *members: tuple[str, bytes, str]):
+    """members：(名字, 内容, 软链接指向；不是链接就给空串)"""
+    path = tmp_path / "a.tar.gz"
+    with tarfile.open(path, "w:gz") as archive:
+        for name, data, link in members:
+            info = tarfile.TarInfo(name)
+            info.mode, info.size = 0o755, len(data)
+            if link:
+                info.type, info.linkname = tarfile.SYMTYPE, link
+            archive.addfile(info, io.BytesIO(data))
+    return path
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows 上建软链接要管理员权限")
+def test_safe_extract_tar_keeps_links_and_executable_bit(tmp_path):
+    path = _tar(tmp_path, ("b/libx.so", b"", "libx.so.1"), ("b/libx.so.1", b"so", ""),
+                ("b/server", b"run", ""))
+    safe_extract(path, tmp_path / "out", max_total_bytes=1 << 20)
+    assert (tmp_path / "out/b/libx.so").read_bytes() == b"so"
+    assert (tmp_path / "out/b/server").stat().st_mode & 0o100
+
+
+@pytest.mark.parametrize("bad", [
+    ("../evil", b"x", ""), ("/abs", b"x", ""), ("b/out", b"", "../../evil"), ("b/abs", b"", "/etc"),
+])
+def test_safe_extract_tar_refuses_escapes_and_writes_nothing(tmp_path, bad):
+    path = _tar(tmp_path, ("b/good", b"ok", ""), bad)
+    with pytest.raises(UnsafeArchive):
+        safe_extract(path, tmp_path / "out", max_total_bytes=1 << 20)
+    assert not (tmp_path / "out" / "b").exists() and not (tmp_path / "evil").exists()
+
+
+def test_safe_extract_tar_limits_and_broken_file(tmp_path):
+    path = _tar(tmp_path, *[(f"f{i}", b"\0" * 5000, "") for i in range(20)])
+    with pytest.raises(UnsafeArchive, match="超过"):
+        safe_extract(path, tmp_path / "out", max_total_bytes=50_000)
+    with pytest.raises(UnsafeArchive, match="条目过多"):
+        safe_extract(path, tmp_path / "out", max_total_bytes=1 << 20, max_entries=10)
+    path.write_bytes(b"nope")
+    with pytest.raises(UnsafeArchive):
+        safe_extract(path, tmp_path / "out", max_total_bytes=1 << 20)

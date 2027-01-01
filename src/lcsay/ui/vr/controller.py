@@ -7,8 +7,10 @@ SteamVR 退出时断开，本程序照常运行。
 from __future__ import annotations
 
 import logging
+import sys
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -16,7 +18,7 @@ from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QWidget
 
 from ...i18n import tr
-from ...paths import asset_path, data_dir
+from ...paths import asset_path, data_dir, is_appimage
 from ...probes import BAD, OK, WARN, Probe
 from ...vr import frame as geometry
 from ...vr import gesture, host, shortcuts
@@ -50,9 +52,22 @@ MAX_ERRORS = 25
 
 
 def _uploader(adapter_index: int) -> Any:
+    if sys.platform == "linux":
+        from .gl import TextureUploader as GlUploader
+
+        return GlUploader(adapter_index)
     from .d3d import TextureUploader
 
     return TextureUploader(adapter_index)
+
+
+def _vr_asset(name: str) -> Path:
+    """给 SteamVR 自己去读的文件。AppImage 里的它读不到（挂载点只有本程序看得见），抄一份出来。"""
+    if is_appimage():
+        from ...linux.paths import copy_out
+
+        return copy_out(asset_path(name), data_dir() / "vr")
+    return asset_path(name)
 
 
 class VrController(QObject):
@@ -194,13 +209,13 @@ class VrController(QObject):
         backend = self._backend_factory()
         uploader = None
         try:
-            backend.connect(asset_path("vr/actions.json"), data_dir() / "vr")
+            backend.connect(_vr_asset("vr/actions.json"), data_dir() / "vr")
             uploader = self._uploader_factory(backend.adapter_index())
             self.backend, self.uploader = backend, uploader
             self._trim_aim()
             self._bar_handle = backend.create_bar()
             self._place_bar()
-            self._dash_handle = backend.create_dashboard(asset_path("lcsay.png"),
+            self._dash_handle = backend.create_dashboard(_vr_asset("lcsay.png"),
                                                          DASHBOARD_WIDTH_M)
             self.ocr.attach(backend, uploader)
             self.speaker.attach(backend)

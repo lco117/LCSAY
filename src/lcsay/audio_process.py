@@ -49,8 +49,17 @@ _HANDLER_IIDS = ("{00000000-0000-0000-C000-000000000046}",
                  "{94EA2B94-E9CC-49E0-C0FF-EE64CA8F5B90}")
 
 
-def supported() -> bool:
+def can_relay() -> bool:
+    """能不能把别的程序的声音转送进 VB-CABLE：只有 Windows 上有。"""
     return os.name == "nt" and sys.getwindowsversion().build >= MIN_BUILD
+
+
+def supported() -> bool:
+    if sys.platform == "linux":
+        from .linux import pulse
+
+        return pulse.available()
+    return can_relay()
 
 
 def split_apps(text: str) -> list[str]:
@@ -116,7 +125,11 @@ class _ProcessEntry(ctypes.Structure):
 
 
 def _processes() -> dict[int, tuple[int, str]]:
-    """进程号 → (父进程号, 可执行文件名)。"""
+    """进程号 → (父进程号, 可执行文件名)。Linux 上按名字录，用不着父进程，一律写 0。"""
+    if sys.platform == "linux":
+        from .linux.process import process_table
+
+        return {pid: (0, name) for pid, name in process_table().items()}
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
     kernel.Process32FirstW.argtypes = [wintypes.HANDLE, ctypes.c_void_p]
@@ -153,7 +166,18 @@ def find_pid(exe: str) -> int | None:
     table = _processes()
     roots = {root_of(table, pid) for pid, (_p, name) in table.items()
              if name.lower() == exe.lower()}
+    if not roots and sys.platform == "linux":
+        roots = _sounding(exe)
     return min(roots) if roots else None
+
+
+def _sounding(exe: str) -> set[int]:
+    """进程表里对不上名字、但正以这个名字出声的程序（Flatpak 里的进程号也对不上）。"""
+    from .linux import pulse
+
+    with suppress(Exception):
+        return {stream.pid for stream in pulse.streams() if stream.app.lower() == exe.lower()}
+    return set()
 
 
 def pids_of(exe: str) -> set[int]:
@@ -248,10 +272,18 @@ def _window_pids() -> list[tuple[int, str]]:
 
 
 def list_window_apps() -> list[tuple[str, str]]:
-    """现在开着窗口的程序：(程序名, 一个窗口标题)，按名字排、不含自己。拿不到返回空列表。"""
+    """现在开着窗口的程序：(程序名, 一个窗口标题)，按名字排、不含自己。拿不到返回空列表。
+
+    Linux 上列的是正开着声音的程序：Wayland 不让看别的程序的窗口。"""
     if not supported():
         return []
     try:
+        if sys.platform == "linux":
+            from .linux import pulse
+
+            playing = {stream.app.lower(): (stream.app, stream.title)
+                       for stream in pulse.streams()}
+            return [playing[key] for key in sorted(playing)]
         table = _processes()
         mine = root_of(table, os.getpid())
         apps: dict[str, tuple[str, str]] = {}
@@ -394,15 +426,26 @@ def capture(pid: int, on_packet: Callable[[np.ndarray], None], stop: threading.E
             kernel.CloseHandle(event)
 
 
+def _capturer_for(exe: str) -> Callable[..., None]:
+    """Linux 上按程序名录，不按进程号：Proton、Flatpak 报给声音服务的进程号未必对得上。"""
+    if sys.platform == "linux":
+        from .linux import pulse
+
+        return lambda _pid, on_packet, stop, alive: pulse.capture(exe, on_packet, stop, alive)
+    return capture
+
+
 class ProcessStream:
     """只听某个程序。`capturer` / `finder` 给测试替换。"""
 
     def __init__(self, exe: str, on_chunk: Callable[[np.ndarray], None],
                  blocksize_16k: int = 1024, target_sr: int = TARGET_SR,
                  finder: Callable[[str], int | None] = find_pid,
-                 capturer: Callable[..., None] = capture) -> None:
+                 capturer: Callable[..., None] | None = None) -> None:
         if not supported():
-            raise RuntimeError("这个 Windows 版本不支持只听指定程序（需要 Windows 10 2004 以上）")
+            raise RuntimeError(
+                "只听指定程序要用 pactl 和 parec（pulseaudio-utils）" if sys.platform == "linux"
+                else "这个 Windows 版本不支持只听指定程序（需要 Windows 10 2004 以上）")
         self.exe = exe
         self.on_chunk = on_chunk
         self.block = int(blocksize_16k)
@@ -412,7 +455,7 @@ class ProcessStream:
         self.spatial: SpatialTracker | None = None
         #: 另存一份左右声道（按方向分人用）；没挂就不存
         self.tap: StereoTap | None = None
-        self._finder, self._capturer = finder, capturer
+        self._finder, self._capturer = finder, capturer or _capturer_for(exe)
         self._res = StreamResampler(RATE, int(target_sr))
         #: 系统 10 毫秒给一包。下游一次要 `block` 个点，攒够再一起算：少跑六倍的小计算，
         #: 出块的时刻不变
@@ -522,8 +565,10 @@ class ProcessMixStream:
     def __init__(self, exes: list[str], on_chunk: Callable[[np.ndarray], None],
                  blocksize_16k: int = 1024, target_sr: int = TARGET_SR,
                  finder: Callable[[str], int | None] | None = None,
-                 capturer: Callable[..., None] = capture) -> None:
-        find = finder or (lambda exe: find_pid_among(exe, exes))
+                 capturer: Callable[..., None] | None = None) -> None:
+        # Linux 上只录同名的声音，不带子进程，不会叠出两份
+        find = finder or (find_pid if sys.platform == "linux"
+                          else lambda exe: find_pid_among(exe, exes))
         mixer = ChunkMixer(len(exes), on_chunk)
         self.streams = [
             ProcessStream(exe, lambda chunk, i=index: mixer.push(i, chunk),  # type: ignore[misc]

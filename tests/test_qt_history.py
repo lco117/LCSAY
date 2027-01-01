@@ -403,7 +403,8 @@ def test_scrolling_to_top_loads_older_lines_in_place(page, qtbot):
     bar = page.chat.scroller.verticalScrollBar()
     qtbot.waitUntil(lambda: bar.maximum() > 0 and bar.value() == bar.maximum())
     assert list(page.chat.bubbles) == ids[-chat_view.FIRST_SIZE:]       # 先画最后几句
-    qtbot.waitUntil(lambda: list(page.chat.bubbles) == ids[-chat_view.PAGE_SIZE:], timeout=2000)
+    qtbot.waitUntil(lambda: list(page.chat.bubbles) == ids[-chat_view.PAGE_SIZE:]
+                    and page.chat._settling == 0, timeout=2000)      # 排版途中的滚动不算用户滚的
     assert not any("更早" in b.text() for b in page.chat.findChildren(QPushButton))
     oldest = ids[-chat_view.PAGE_SIZE]
     bar.setValue(0)

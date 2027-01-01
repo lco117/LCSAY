@@ -97,6 +97,7 @@ def test_manual_check_works_with_automatic_checks_off(monkeypatch):
         updater.check(manual=True)
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="自动更新只在 Windows 上跑")
 def test_single_file_build_never_replaces_itself(monkeypatch, tmp_path):
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path / "_MEI1"), raising=False)

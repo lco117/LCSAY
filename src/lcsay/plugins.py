@@ -914,6 +914,10 @@ class PluginHost:
             log.warning("插件想打开不允许的地址：%s", uri[:60])
             return False
         self.opened.append(uri)
+        if sys.platform == "linux":
+            from .linux.desktop import open_target
+
+            return open_target(uri)
         if os.name == "nt":
             try:
                 os.startfile(uri)

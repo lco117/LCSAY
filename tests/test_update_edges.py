@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import sys
 import threading
 import urllib.error
 import zipfile
@@ -107,6 +108,7 @@ def test_small_assets_and_changelog(monkeypatch, tmp_path):
             assert method(release) is None
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="自动更新只在 Windows 上跑")
 def test_apply_launches_nothing_when_shell_fails(monkeypatch, tmp_path):
     made = updater(monkeypatch, tmp_path, [urllib.error.URLError("down")])
     package = tmp_path / "LCSAY-2.0.0-win64.zip"

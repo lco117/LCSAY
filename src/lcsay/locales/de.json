@@ -2637,5 +2637,13 @@
  "歌名来自": "Songtitel von",
  "只认音乐软件": "Nur Musik-Apps",
  "什么都认（包括视频和浏览器）": "Alles (auch Videos und Browser)",
- "看视频时不会把视频名当成歌名。开着点歌插件时，只认插件里选的音乐平台。在网页上听歌的话，改成「什么都认」。": "Videotitel werden nicht als Songtitel verwendet. Ist das Songwunsch-Plugin an, zählt nur der dort gewählte Musikdienst. Wer im Browser hört, stellt auf „Alles“ um."
+ "看视频时不会把视频名当成歌名。开着点歌插件时，只认插件里选的音乐平台。在网页上听歌的话，改成「什么都认」。": "Videotitel werden nicht als Songtitel verwendet. Ist das Songwunsch-Plugin an, zählt nur der dort gewählte Musikdienst. Wer im Browser hört, stellt auf „Alles“ um.",
+ "截不了屏：系统没有允许，或者桌面不支持截图": "Bildschirm konnte nicht erfasst werden: vom System nicht erlaubt oder vom Desktop nicht unterstützt",
+ "现在没有在出声的程序": "Gerade gibt kein Programm Ton aus",
+ "找不到播放设备。要用系统里的 pactl 和 parec，没有就装 pulseaudio-utils（Arch 上是 libpulse）": "Kein Wiedergabegerät gefunden. LCSAY braucht pactl und parec; falls sie fehlen, pulseaudio-utils installieren (unter Arch libpulse)",
+ "缺少系统库 {name}，装上再试": "Die Systembibliothek {name} fehlt; bitte installieren und erneut versuchen",
+ "连不上 X11。Wayland 桌面要装着 XWayland": "Keine Verbindung zu X11. Unter Wayland muss XWayland installiert sein",
+ "当前键盘上没有这个键": "Diese Taste gibt es auf der aktuellen Tastatur nicht",
+ "和 X11 的连接断了": "Die Verbindung zu X11 ist abgebrochen",
+ "Linux 版还不能自动更新，已打开下载页": "Die Linux-Version kann sich noch nicht selbst aktualisieren; die Download-Seite ist geöffnet"
 }

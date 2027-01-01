@@ -2637,5 +2637,13 @@
  "歌名来自": "Song title from",
  "只认音乐软件": "Music apps only",
  "什么都认（包括视频和浏览器）": "Anything (including videos and browsers)",
- "看视频时不会把视频名当成歌名。开着点歌插件时，只认插件里选的音乐平台。在网页上听歌的话，改成「什么都认」。": "Video titles are not used as song titles. With the song request plugin on, only the music service chosen there counts. If you listen in a browser, switch to “Anything”."
+ "看视频时不会把视频名当成歌名。开着点歌插件时，只认插件里选的音乐平台。在网页上听歌的话，改成「什么都认」。": "Video titles are not used as song titles. With the song request plugin on, only the music service chosen there counts. If you listen in a browser, switch to “Anything”.",
+ "截不了屏：系统没有允许，或者桌面不支持截图": "Couldn't capture the screen: the system didn't allow it, or this desktop doesn't support screenshots",
+ "现在没有在出声的程序": "No program is playing sound right now",
+ "找不到播放设备。要用系统里的 pactl 和 parec，没有就装 pulseaudio-utils（Arch 上是 libpulse）": "No playback device found. LCSAY needs pactl and parec; if they are missing, install pulseaudio-utils (libpulse on Arch)",
+ "缺少系统库 {name}，装上再试": "The system library {name} is missing; install it and try again",
+ "连不上 X11。Wayland 桌面要装着 XWayland": "Can't connect to X11. On a Wayland desktop, XWayland must be installed",
+ "当前键盘上没有这个键": "This key is not on the current keyboard",
+ "和 X11 的连接断了": "The connection to X11 was lost",
+ "Linux 版还不能自动更新，已打开下载页": "The Linux version can't update itself yet; the download page is open"
 }

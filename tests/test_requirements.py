@@ -23,7 +23,7 @@ def _norm(name: str) -> str:
 
 def _pin(line: str) -> tuple[str, str] | None:
     """解析一行 `name==version`；不是约束行就返回 None。"""
-    line = line.split("#", 1)[0].strip()
+    line = line.split("#", 1)[0].split(";", 1)[0].strip()      # 分号后面是「只在某系统上装」
     if not line or line.startswith("-") or line.startswith('"'):
         return None
     name, sep, rest = line.partition("==")

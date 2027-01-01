@@ -16,6 +16,12 @@ from lcsay import audio_loop
 from lcsay.audio_loop import DefaultDeviceWatcher, LoopbackStream, LoopDevice
 
 
+@pytest.fixture(autouse=True)
+def no_pulse(monkeypatch):
+    """这里测的是 Windows 的两条后端；Linux 的在 test_linux_audio.py。"""
+    monkeypatch.setattr(audio_loop, "_on_pulse", lambda: False)
+
+
 class FakeStream:
     def __init__(self, **kw):
         self.kw = kw

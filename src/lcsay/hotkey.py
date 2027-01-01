@@ -18,11 +18,16 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import os
+import sys
 import threading
 from ctypes import wintypes
+from typing import Any
 
 from .i18n import tr
+
+log = logging.getLogger("hotkey")
 
 MOD_ALT = 0x0001
 MOD_CONTROL = 0x0002
@@ -221,6 +226,10 @@ def running_processes() -> set[str]:
 
 def process_table() -> dict[int, str]:
     """PID → 可执行文件名（小写）。拿不到就返回空表，绝不抛。"""
+    if sys.platform == "linux":
+        from .linux.process import process_table as table
+
+        return table()
     found: dict[int, str] = {}
     kernel32 = None
     handle = None
@@ -258,6 +267,14 @@ def is_free(spec: str) -> bool:
     mods, vk = parse_hotkey(spec)
     if vk in MOUSE_VKS:
         return True
+    if sys.platform == "linux":
+        from .linux import x11
+
+        try:
+            x11.KeyWatch(mods, vk).close()
+            return True
+        except OSError:
+            return False
     try:
         user32 = ctypes.WinDLL("user32", use_last_error=True)
         if not user32.RegisterHotKey(None, _PROBE_ID, mods | MOD_NOREPEAT, vk):
@@ -326,8 +343,33 @@ class HotkeyListener(threading.Thread):
         self._error: str | None = None
         self._error_code = 0
         self._owner = ""
-        self._user32 = ctypes.WinDLL("user32", use_last_error=True)
-        self._kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        self._watch: Any = None             # Linux 上用的 x11.KeyWatch
+        if sys.platform == "win32":
+            self._user32 = ctypes.WinDLL("user32", use_last_error=True)
+            self._kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    def _run_x11(self) -> None:
+        from .linux import x11
+
+        try:
+            self._watch = x11.KeyWatch(self.mods, self.vk)
+        except OSError as exc:
+            self._error = str(exc)
+            if getattr(exc, "taken", False):
+                self._error_code = ERROR_HOTKEY_ALREADY_REGISTERED
+                self._owner = tr("其它程序")
+                self._error = tr("热键 {hk} 被 {owner} 占用，换一个组合再试。",
+                                 hk=format_hotkey(self.spec), owner=self._owner)
+            self._ready.set()
+            return
+        self._ready.set()
+        if self._quit.is_set():                 # 还没注册完就叫停了
+            self._watch.stop()
+        try:
+            self._watch.run(lambda: self._call(self.callback),
+                            lambda: self._call(self.on_release))
+        except OSError as exc:
+            log.warning("热键 %s 停了：%s", self.spec, exc)
 
     def _down(self, vk: int) -> bool:
         return bool(self._user32.GetAsyncKeyState(vk) & 0x8000)
@@ -360,6 +402,9 @@ class HotkeyListener(threading.Thread):
             was = down
 
     def run(self) -> None:
+        if sys.platform == "linux":
+            self._run_x11()
+            return
         if self.vk in MOUSE_VKS:
             self._ready.set()
             self._poll_mouse()
@@ -400,6 +445,8 @@ class HotkeyListener(threading.Thread):
         换热键时新旧两个组合会同时触发，而且马上重注册同一个组合会被自己占着报 1409。
         """
         self._quit.set()
+        if self._watch is not None:
+            self._watch.stop()
         if self._tid:
             # PostThreadMessageW 是 user32 的导出，不是 kernel32 的 —— 写错了会抛
             # AttributeError，被调用处的 except 吞掉，热键就永远注销不掉：

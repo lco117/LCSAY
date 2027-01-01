@@ -5,7 +5,8 @@
 
 坐标有两套：
 - 画框、摆结果窗口用 Qt 的逻辑坐标
-- 抓屏用物理像素（Qt 6 进程是按显示器感知 DPI 的，GDI 的 BitBlt 认物理像素）。
+- 抓屏用物理像素（Linux 上是 X11 的坐标；Qt 6 进程是按显示器感知 DPI 的，
+  GDI 的 BitBlt 认物理像素）。
   在 Windows 上直接问系统指针位置（GetCursorPos），各屏缩放不同也不会错位。
 """
 
@@ -61,6 +62,12 @@ def cursor_physical(fallback: QPoint, screen: QScreen | None) -> tuple[int, int]
                 return int(point.x), int(point.y)
         except Exception:                       # noqa: BLE001
             pass
+    elif QGuiApplication.platformName() == "xcb":
+        from ..linux import x11
+
+        at = x11.pointer()
+        if at is not None:
+            return at
     ratio = screen.devicePixelRatio() if screen is not None else 1.0
     return round(fallback.x() * ratio), round(fallback.y() * ratio)
 
@@ -68,7 +75,12 @@ def cursor_physical(fallback: QPoint, screen: QScreen | None) -> tuple[int, int]
 def window_physical(hwnd: int) -> tuple[int, int, int, int] | None:
     """窗口在虚拟屏幕上的物理像素矩形。各屏缩放不同时，自己按比例换算会错位。"""
     if sys.platform != "win32":
-        return None
+        if QGuiApplication.platformName() != "xcb":
+            return None
+        from ..linux import x11
+
+        area = x11.window_area(hwnd)
+        return area and (area[0], area[1], area[0] + area[2], area[1] + area[3])
     try:
         rect = wintypes.RECT()
         if ctypes.windll.user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(rect)):
@@ -81,8 +93,11 @@ def window_physical(hwnd: int) -> tuple[int, int, int, int] | None:
 class Snapshot:
     """唤起框选那一刻的整个虚拟屏幕。"""
 
-    def __init__(self, frame: np.ndarray, left: int, top: int) -> None:
+    def __init__(self, frame: np.ndarray, left: int, top: int,
+                 scale: tuple[float, float] = (1.0, 1.0)) -> None:
         self.frame, self.left, self.top = frame, left, top
+        # 坐标上的一格在图里是几个像素：Wayland 缩放过的屏幕上不是 1
+        self.scale = scale
         height, width = frame.shape[:2]
         # 转一次 RGB32：拖动时每次重画都要贴它，别让 Qt 每次现转
         self.image = QImage(frame.data, width, height, width * 3,
@@ -91,9 +106,14 @@ class Snapshot:
 
     @classmethod
     def take(cls) -> Snapshot | None:
-        if sys.platform != "win32":
-            return None
         try:
+            if sys.platform == "linux":
+                from ..linux import screen as linux_screen
+
+                shot = linux_screen.desktop()
+                area = virtual_screen()
+                return None if shot is None else cls(shot, area[0], area[1],
+                                                     linux_screen.scale_of(shot, area))
             left, top, _width, _height = virtual_screen()
             frame = grab(None)
         except Exception as exc:                # noqa: BLE001
@@ -104,13 +124,15 @@ class Snapshot:
     def source(self, rect: tuple[int, int, int, int]) -> QRectF:
         """虚拟屏幕物理矩形 → 定格图里的区域。"""
         x0, y0, x1, y1 = rect
-        return QRectF(x0 - self.left, y0 - self.top, x1 - x0, y1 - y0)
+        sx, sy = self.scale
+        return QRectF((x0 - self.left) * sx, (y0 - self.top) * sy, (x1 - x0) * sx,
+                      (y1 - y0) * sy)
 
     def crop(self, rect: tuple[int, int, int, int]) -> np.ndarray | None:
         x0, y0, x1, y1 = rect
         height, width = self.frame.shape[:2]
-        x0, x1 = (min(max(v - self.left, 0), width) for v in (x0, x1))
-        y0, y1 = (min(max(v - self.top, 0), height) for v in (y0, y1))
+        x0, x1 = (min(max(round((v - self.left) * self.scale[0]), 0), width) for v in (x0, x1))
+        y0, y1 = (min(max(round((v - self.top) * self.scale[1]), 0), height) for v in (y0, y1))
         if x1 - x0 < 8 or y1 - y0 < 8:
             return None
         return self.frame[y0:y1, x0:x1].copy()
@@ -213,24 +235,39 @@ class _ScreenLayer(QWidget):
 
 
 class RegionPicker:
-    """一次框选：每块屏幕一层，框完或取消就全部收掉。"""
+    """一次框选：每块屏幕一层，框完或取消就全部收掉。
+
+    `on_blind`：抓不到定格图时改调它、不开框选。没给就照样开，识别时再现抓。
+    """
 
     def __init__(self, on_done: Callable[[Selection], None],
-                 on_cancel: Callable[[], None] | None = None) -> None:
+                 on_cancel: Callable[[], None] | None = None,
+                 on_blind: Callable[[], None] | None = None) -> None:
         self.on_done = on_done
         self.on_cancel = on_cancel
+        self.on_blind = on_blind
         self.layers: list[_ScreenLayer] = []
         self.active = False
         self.shot: Snapshot | None = None
 
     def start(self) -> None:
+        self.active = True                      # Wayland 上截图时界面还能动，别再来一次
         self.shot = Snapshot.take()             # 必须在任何一层覆盖层露面之前
-        self.active = True
+        if not self.active:                     # 等的时候被取消了
+            self.shot = None
+            return
+        if self.shot is None and self.on_blind is not None:
+            self.active = False
+            self.on_blind()
+            return
         cursor_screen = QGuiApplication.screenAt(QCursor.pos())   # 键盘焦点给指针所在那块屏
         for screen in QGuiApplication.screens():
             layer = _ScreenLayer(self, screen)
             self.layers.append(layer)
-            layer.show()
+            if sys.platform == "linux":         # 不全屏的话，顶栏和任务栏那两条会露在外面
+                layer.showFullScreen()
+            else:
+                layer.show()
         focus = next((layer for layer in self.layers if layer.screen_ref is cursor_screen),
                      self.layers[0] if self.layers else None)
         if focus is not None:

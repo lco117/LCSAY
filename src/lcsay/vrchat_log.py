@@ -44,6 +44,10 @@ _ENTER = "Entering Room: "
 
 
 def log_dir() -> Path:
+    if sys.platform == "linux":
+        from .linux.paths import vrchat_log_dir
+
+        return vrchat_log_dir()
     base = os.environ.get("USERPROFILE") or str(Path.home())
     return Path(base) / "AppData" / "LocalLow" / "VRChat" / "VRChat"
 
@@ -147,6 +151,10 @@ class RoomState:
 
 def game_running() -> bool:
     """VRChat 还开着没有。"""
+    if sys.platform == "linux":
+        from .linux.process import process_table
+
+        return "vrchat.exe" in process_table().values()
     if sys.platform != "win32":
         return False
     from .audio_process import pids_of

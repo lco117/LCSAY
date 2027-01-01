@@ -1,11 +1,15 @@
 from __future__ import annotations
 
 import json
+import sys
+
+import pytest
 
 from lcsay import secrets
 from lcsay.settings import Settings
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="DPAPI")
 def test_protect_roundtrip():
     cipher = secrets.protect("sk-super-secret")
     assert cipher.startswith(secrets.PREFIX)
@@ -25,6 +29,7 @@ def test_empty_and_legacy_values_pass_through():
     assert secrets.unprotect("sk-plain-legacy") == "sk-plain-legacy"
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="DPAPI")
 def test_config_written_without_plaintext(tmp_path):
     path = tmp_path / "config.json"
     settings = Settings()

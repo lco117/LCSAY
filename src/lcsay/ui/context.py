@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -220,6 +221,12 @@ class AppContext(QObject):
     # ---------- 其它 ----------
     def open_path(self, path) -> None:
         """用系统默认程序打开文件或文件夹。"""
+        if sys.platform == "linux":
+            from ..linux.desktop import open_target
+
+            if not open_target(str(path)):
+                self.flash("打开失败：xdg-open")
+            return
         try:
             os.startfile(str(path))
         except Exception as exc:                # noqa: BLE001

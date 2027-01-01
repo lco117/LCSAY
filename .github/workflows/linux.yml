@@ -1,0 +1,128 @@
+name: linux
+
+# Linux 版的门禁：依赖装得上、界面起得来、单元测试、AppImage 打得出来也跑得起来。
+# feat/linux 上打的测试包放在这次运行的页面上，留 14 天；不发布到 Releases。
+# 用 22.04 是因为它的 glibc（2.35）是我们支持的最低一档。
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main, master, feat/linux]     # 合进 master 之前不能手动触发，先靠推送
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-lock-linux.txt
+
+      - name: 系统库
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libportaudio2 libegl1 libgl1 \
+            libxkbcommon0 libdbus-1-3 libfontconfig1 fonts-noto-core fonts-noto-cjk fonts-dejavu-core
+
+      - name: 安装依赖（lock + hash 校验）
+        run: |
+          pip install --require-hashes -r requirements-lock-linux.txt
+          pip install -e . --no-deps --no-build-isolation
+
+      - name: 界面起得来
+        run: |
+          LCSAY_HOME="$(mktemp -d)" LCSAY_UPDATE_HOME=none timeout 60 python -m lcsay --smoke-ui -v
+
+      - name: 单元测试
+        run: python -m pytest -q
+
+      # 放在后面装：前面的用例按“没有声音服务”跑
+      - name: 录正在播放的声音（虚拟声卡）
+        shell: bash                              # 带 pipefail：测试没过不会被 tee 盖住
+        run: |
+          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
+          pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix
+          pactl info
+          python -m pytest -q -rs tests/test_linux_audio.py | tee audio.log
+          ! grep -q skipped audio.log
+
+      - name: 真按热键、真粘贴（虚拟屏幕）
+        shell: bash
+        run: |
+          sudo apt-get install -y --no-install-recommends xvfb xauth x11-xkb-utils \
+            libxcb-xtest0 libxcb-xinput0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-sync1 \
+            libxcb-xfixes0 libxcb-xkb1 libxkbcommon-x11-0
+          QT_QPA_PLATFORM=xcb timeout 180 xvfb-run -a python -m pytest -q -rs tests/test_linux_keys.py | tee keys.log
+          ! grep -q skipped keys.log
+
+      - name: 真截屏、请桌面截图、VR 纹理（虚拟屏幕、假的桌面服务、软件 OpenGL）
+        shell: bash
+        run: |
+          sudo apt-get install -y --no-install-recommends dbus python3-dbus python3-gi \
+            libgl1-mesa-dri libglx-mesa0
+          QT_QPA_PLATFORM=xcb timeout 180 xvfb-run -a -s "-screen 0 1280x720x24" dbus-run-session -- \
+            python -m pytest -q -rs tests/test_linux_screen.py | tee screen.log
+          ! grep -q skipped screen.log
+
+  appimage:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.17"                # 和 Windows 出包用同一版
+          cache: pip
+          cache-dependency-path: requirements-lock-linux.txt
+
+      - name: 系统库（会带进包里的，和打包工具）
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends squashfs-tools xvfb xauth \
+            libportaudio2 libasound2-plugins libegl1 libgl1 libdbus-1-3 libfontconfig1 fonts-noto-cjk \
+            libxkbcommon0 libxkbcommon-x11-0 libwayland-cursor0 libwayland-egl1 libgssapi-krb5-2 \
+            libxcb-xtest0 libxcb-xinput0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-sync1 \
+            libxcb-xfixes0 libxcb-xkb1
+
+      - name: 安装依赖（lock + hash 校验）
+        run: |
+          pip install --require-hashes -r requirements-lock-linux.txt
+          pip install -e . --no-deps --no-build-isolation
+          python -c "import ssl; print(ssl.OPENSSL_VERSION)"
+
+      - name: 打包
+        run: LCSAY_BUILD_LABEL="linux-test-${GITHUB_SHA::8}" scripts/build_appimage.sh
+
+      - name: 在 Ubuntu 22.04 上跑
+        run: xvfb-run -a scripts/smoke_appimage.sh dist/LCSAY-*-x86_64.AppImage
+
+      # 换一个发行版：漏带了库、带多了和系统打架的库，在打包机上都看不出来
+      - name: 在 Fedora 上跑
+        run: |
+          # 容器里没有 FUSE，挂载不了，让它解压到临时目录再跑
+          docker run --rm -e APPIMAGE_EXTRACT_AND_RUN=1 -v "$PWD:/src:ro" fedora:44 bash -c '
+            dnf install -y -q --setopt=install_weak_deps=False xorg-x11-server-Xvfb xauth \
+              alsa-lib mesa-libEGL mesa-libGL fontconfig dbus-libs google-noto-sans-cjk-vf-fonts &&
+            xvfb-run -a bash /src/scripts/smoke_appimage.sh /src/dist/LCSAY-*-x86_64.AppImage'
+
+      - name: 上传测试包（两个系统上都跑过了才传）
+        if: github.ref == 'refs/heads/feat/linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: LCSAY-linux-test
+          path: dist/LCSAY-*-x86_64.AppImage
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
