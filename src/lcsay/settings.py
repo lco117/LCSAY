@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import logging
 import math
@@ -18,6 +19,8 @@ import os
 import re
 import shutil
 import tempfile
+import threading
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
@@ -1792,9 +1795,29 @@ class Settings:
             return cls()
 
     def save(self, path: Path | None = None) -> Path:
+        return self.snapshot(path)()
+
+    def snapshot(self, path: Path | None = None) -> Callable[[], Path]:
+        """当场把设置定格成文本，返回「写进硬盘」那一步，可以交给别的线程做。
+
+        落盘（fsync）在硬盘忙的时候能卡好几秒，不能都压在界面线程上。
+        """
         target = path or config_path()
-        target.parent.mkdir(parents=True, exist_ok=True)
         payload = json.dumps(self.to_storage_dict(), ensure_ascii=False, indent=2)
+        order = next(_SNAPSHOTS)
+        return lambda: _write_config(target, payload, order)
+
+
+_SNAPSHOTS = itertools.count(1)
+_WRITE_LOCK = threading.Lock()
+_WRITTEN: dict[Path, int] = {}      # 每个文件已经写到第几份
+
+
+def _write_config(target: Path, payload: str, order: int) -> Path:
+    with _WRITE_LOCK:
+        if order < _WRITTEN.get(target, 0):         # 更新的一份已经写过了：别拿旧的盖回去
+            return target
+        target.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(prefix=".config-", suffix=".tmp", dir=str(target.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -1815,6 +1838,7 @@ class Settings:
             except OSError:
                 pass
             raise
+        _WRITTEN[target] = order
         return target
 
 

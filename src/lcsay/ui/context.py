@@ -10,6 +10,7 @@ import os
 import sys
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QObject, QTimer, Signal
@@ -139,7 +140,8 @@ class AppContext(QObject):
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(SAVE_DEBOUNCE_MS)
-        self._save_timer.timeout.connect(self.save_now)
+        self._save_timer.timeout.connect(self._save_in_background)
+        self._writer = ThreadPoolExecutor(max_workers=1, thread_name_prefix="settings-save")
         #: 落盘前各页把自己控件里的值写回 settings（FormBuilder 已经实时写，这里给特殊控件用）
         self._collectors: list[Callable[[Settings], None]] = []
 
@@ -161,12 +163,8 @@ class AppContext(QObject):
             self._save_timer.start()
 
     def save_now(self) -> None:
-        self._save_timer.stop()
-        for collector in list(self._collectors):
-            try:
-                collector(self.settings)
-            except Exception as exc:            # noqa: BLE001 - 一页出错不该拖垮保存
-                log.info("收集设置失败：%s", exc)
+        """马上写进硬盘才返回：退出、重启、测速之前这类不能丢的时候用。"""
+        self._collect()
         try:
             self.settings.normalize()
             self.settings.save()
@@ -174,6 +172,33 @@ class AppContext(QObject):
             log.warning("保存配置失败：%s", exc)
             return
         self.saved.emit()
+
+    def _save_in_background(self) -> None:
+        """防抖到点：内容当场定格，写盘交给后台线程，硬盘忙也不卡界面。"""
+        self._collect()
+        try:
+            self.settings.normalize()
+            write = self.settings.snapshot()
+        except Exception as exc:                # noqa: BLE001
+            log.warning("保存配置失败：%s", exc)
+            return
+
+        def work() -> None:
+            try:
+                write()
+            except Exception as exc:            # noqa: BLE001
+                log.warning("保存配置失败：%s", exc)
+
+        self._writer.submit(work)
+        self.saved.emit()                       # 订阅方读的是内存里的设置，不用等写完
+
+    def _collect(self) -> None:
+        self._save_timer.stop()
+        for collector in list(self._collectors):
+            try:
+                collector(self.settings)
+            except Exception as exc:            # noqa: BLE001 - 一页出错不该拖垮保存
+                log.info("收集设置失败：%s", exc)
 
     # ---------- 主题 ----------
     def _watch_system_theme(self) -> None:
