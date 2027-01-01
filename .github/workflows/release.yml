@@ -51,7 +51,68 @@ env:
   PYTHONIOENCODING: utf-8
 
 jobs:
+  # Linux 的 AppImage 先打、先放进草稿；Windows 那一步再把它的校验和写进 SHA256SUMS 一起签。
+  # 步骤和 linux.yml 的 appimage 作业一样；Fedora 和单元测试在那边跑。
+  linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.17"
+          cache: pip
+          cache-dependency-path: requirements-lock-linux.txt
+
+      - name: 系统库（会带进包里的，和打包工具）
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends squashfs-tools xvfb xauth \
+            libportaudio2 libasound2-plugins libegl1 libgl1 libdbus-1-3 libfontconfig1 fonts-noto-cjk \
+            libxkbcommon0 libxkbcommon-x11-0 libwayland-cursor0 libwayland-egl1 libgssapi-krb5-2 \
+            libxcb-xtest0 libxcb-xinput0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-sync1 \
+            libxcb-xfixes0 libxcb-xkb1
+
+      - name: 安装依赖（lock + hash 校验）
+        run: |
+          pip install --require-hashes -r requirements-lock-linux.txt
+          pip install -e . --no-deps --no-build-isolation
+
+      - name: 打包
+        run: scripts/build_appimage.sh
+
+      - name: 跑一遍
+        run: xvfb-run -a scripts/smoke_appimage.sh dist/LCSAY-*-x86_64.AppImage
+
+      - name: 放进草稿 Release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag="${TAG_INPUT:-${GITHUB_REF_NAME}}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # 已经公开的不动：换了附件会和签过名的 SHA256SUMS 对不上
+            if [ "$(gh release view "$tag" --json isDraft -q .isDraft)" != "true" ]; then
+              echo "::error::$tag 已经公开发布，不改它的附件"
+              exit 1
+            fi
+            gh release upload "$tag" dist/LCSAY-*-x86_64.AppImage --clobber
+          else
+            create=(--title "LCSAY ${tag#v}" --draft)
+            if [ -f "docs/releases/${tag}.md" ]; then
+              create+=(--notes-file "docs/releases/${tag}.md")
+            else
+              create+=(--generate-notes)
+            fi
+            gh release create "$tag" dist/LCSAY-*-x86_64.AppImage "${create[@]}"
+          fi
+
   release:
+    needs: linux
     runs-on: windows-latest
     outputs:
       tag: ${{ steps.publish.outputs.tag }}
@@ -110,6 +171,19 @@ jobs:
             -Zip $zip -Setup $setup -Portable $portable -Offscreen
           if ($LASTEXITCODE -ne 0) { throw "打包产物真实启动检查没通过" }
 
+      - name: Linux 包记进 SHA256SUMS
+        if: ${{ !inputs.dry_run }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release download "${TAG_INPUT:-${GITHUB_REF_NAME}}" --pattern '*-x86_64.AppImage' --dir dist
+          for f in dist/LCSAY-*-x86_64.AppImage; do
+            echo "$(sha256sum "$f" | cut -d' ' -f1)  $(basename "$f")" >> dist/SHA256SUMS.txt
+          done
+
       # sign_release.py 签完会用客户端内置公钥再验一遍：secret 贴错、换了 key 没更新
       # TRUSTED_KEYS 都会在这里失败，而不是发出一个所有客户端都拒装的 Release。
       - name: 签 SHA256SUMS（有 secret 才签，否则留给本机）
@@ -160,7 +234,7 @@ jobs:
           if [ "$signed" = "true" ]; then
             files+=(dist/SHA256SUMS.txt.sig)
           fi
-          for extra in dist/LCSAY-*-win64-Setup.exe dist/LCSAY-*-win64-Portable.exe; do
+          for extra in dist/LCSAY-*-win64-Setup.exe dist/LCSAY-*-win64-Portable.exe dist/LCSAY-*-x86_64.AppImage; do
             [ -f "$extra" ] && files+=("$extra")
           done
           # 断言产物齐了：dist/ 里没有 zip 就说明构建环节出了问题，别发空 Release。
@@ -239,7 +313,7 @@ jobs:
           mkdir dl
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dl \
             --pattern '*-win64.zip' --pattern '*-Setup.exe' --pattern '*-Portable.exe' \
-            --pattern 'SHA256SUMS.txt'
+            --pattern '*-x86_64.AppImage' --pattern 'SHA256SUMS.txt'
           ls -l dl
 
       - name: 核对校验和
