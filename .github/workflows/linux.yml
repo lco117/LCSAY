@@ -8,7 +8,7 @@ permissions:
 
 on:
   push:
-    branches: [main, master, feat/linux]     # 合进 master 之前不能手动触发，先靠推送
+    branches: [main, master, feat/linux, feat/1.7.3]     # 合进 master 之前不能手动触发，先靠推送
   pull_request:
   workflow_dispatch:
 
