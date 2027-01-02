@@ -9,6 +9,7 @@ import re
 import sys
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -117,6 +118,55 @@ def test_restart_needed_when_runtime_was_already_loaded(fake, monkeypatch):
     gpulib.download()
     assert gpulib.restart_required()
     assert gpulib.effective_backend("vulkan") == ("cpu", "restart")
+
+
+def test_activate_registers_vulkan_in_process_without_restart(fake, monkeypatch):
+    """库下好时 transcribe_cpp 已经 import 过（早先按 CPU 载入的）：就地注册后端，不用重启。"""
+    gpulib.download()
+    seen: list[bytes] = []
+
+    class FakeLib:
+        def transcribe_init_backends(self, path: bytes) -> int:
+            seen.append(path)
+            return 0
+
+    fake_mod = SimpleNamespace(
+        _lib=FakeLib(),
+        backend_available=lambda name: name == "vulkan")
+    monkeypatch.setitem(sys.modules, "transcribe_cpp", fake_mod)
+    assert gpulib.restart_required()
+    assert gpulib.activate() is True
+    assert seen == [os.fspath(gpulib.runtime_dir()).encode("utf-8")]
+    assert not gpulib.restart_required()
+    assert gpulib.effective_backend("vulkan") == ("vulkan", "")
+    library = Path(os.environ[gpulib.ENV_LIBRARY])
+    assert library == gpulib.runtime_dir() / "transcribe.dll"
+    assert library.read_bytes() == b"core"
+
+
+def test_activate_failure_keeps_restart_needed(fake, monkeypatch):
+    """就地注册没成功：照旧退回 CPU，并保留「重启后生效」这条路。"""
+    gpulib.download()
+    fake_mod = SimpleNamespace(
+        _lib=SimpleNamespace(transcribe_init_backends=lambda _path: 3),
+        backend_available=lambda _name: False)
+    monkeypatch.setitem(sys.modules, "transcribe_cpp", fake_mod)
+    assert gpulib.activate() is False
+    assert gpulib.restart_required()
+    assert gpulib.effective_backend("vulkan") == ("cpu", "restart")
+    assert gpulib.ENV_OURS not in os.environ
+
+
+def test_activate_before_import_points_runtime_at_data_dir(fake):
+    """还没 import 过：activate 只把运行目录指好，import 时就直接带上 vulkan。"""
+    gpulib.download()
+    assert gpulib.activate() is True
+    assert os.environ[gpulib.ENV_LIBRARY] == str(gpulib.runtime_dir() / "transcribe.dll")
+    assert os.environ[gpulib.ENV_OURS] == os.environ[gpulib.ENV_LIBRARY]
+
+
+def test_activate_without_library_is_false(fake):
+    assert gpulib.activate() is False
 
 
 def test_downloader_fetches_only_the_library_when_model_exists(fake, monkeypatch, tmp_path):

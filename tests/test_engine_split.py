@@ -611,6 +611,46 @@ def test_benchmark(eng, monkeypatch, usable):
     assert eng.benchmark()[-1] == "cpu" and "asr_bench_step" in names(eng)
 
 
+def test_load_registers_vulkan_in_process_without_restart(eng, monkeypatch, tmp_path):
+    """显卡库刚补下、原生运行时早先已经 import 过：加载时就地注册 vulkan，不用重启。"""
+    eng.cfg.asr_backend = "vulkan"
+    monkeypatch.setattr(models_mod, "asr_model_path", lambda *_a: tmp_path / "m")
+    monkeypatch.setattr(models_mod, "build_asr", lambda *_a, **_k: FakeAsr())
+    monkeypatch.setattr(eng, "get_translator", lambda *_a, **_k: FakeTr())
+    calls: list = []
+    usable = {"value": "cpu"}
+
+    def activate():
+        calls.append(1)
+        usable["value"] = "vulkan"
+        return True
+
+    monkeypatch.setattr(models_mod.gpulib, "restart_required", lambda: not calls)
+    monkeypatch.setattr(models_mod.gpulib, "activate", activate)
+    monkeypatch.setattr(models_mod.gpulib, "effective_backend",
+                        lambda _b: (usable["value"],
+                                    "" if usable["value"] == "vulkan" else "restart"))
+    out = eng.load()
+    assert calls == [1] and out["backend"] == "vulkan" and not out["backend_note"]
+
+
+def test_benchmark_registers_vulkan_in_process_without_restart(eng, monkeypatch):
+    monkeypatch.setattr("lcsay.models.qwen3_path", lambda *_a: "model")
+    monkeypatch.setattr(models_mod.gpulib, "restart_required", lambda: True)
+    calls: list = []
+    monkeypatch.setattr(models_mod.gpulib, "activate", lambda: calls.append(1) or True)
+    monkeypatch.setattr(models_mod.gpulib, "effective_backend", lambda _b: ("vulkan", ""))
+    seen: list = []
+
+    def run(_path, backends, progress):
+        seen.append(backends)
+        return backends
+
+    monkeypatch.setattr(models_mod.asr_bench, "run", run)
+    assert eng.benchmark() == ("vulkan", "cpu")
+    assert calls == [1] and seen == [("vulkan", "cpu")]
+
+
 # ---------------------------------------------------------------- 本地翻译服务
 class Local:
     probe = False

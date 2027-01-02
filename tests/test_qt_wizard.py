@@ -95,6 +95,18 @@ def test_download_now_goes_to_asr_page(setup, qtbot, monkeypatch):
     assert PAGES[win.stack.currentIndex()].key == "asr" and len(started) == 1
 
 
+def test_gpu_library_only_is_refilled_without_asking(setup, monkeypatch):
+    """模型在、只缺显卡加速库：不弹框问「稍后 / 现在下载」，后台静默补下。"""
+    ctx, _win, startup, _messages = setup
+    monkeypatch.setattr(startup_module, "model_status", lambda *_a: {"present": True})
+    monkeypatch.setattr(startup_module.gpulib, "needed", lambda _b: True)
+    calls: list = []
+    monkeypatch.setattr(ctx.models, "refill_gpu", lambda: calls.append(1) or True)
+    startup.first_run_check()
+    assert calls == [1]
+    assert not ctx.host.active
+
+
 def test_escape_closes_dialog_before_wizard(setup, qtbot):
     ctx, _win, startup, _messages = setup
     startup.start_wizard()

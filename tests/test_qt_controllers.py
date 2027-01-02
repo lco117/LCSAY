@@ -372,6 +372,7 @@ def test_download_done(env, monkeypatch):
     assert env.engine.log == ["load"]
     env.state.restart = True
     env.settings.asr_backend = "vulkan"
+    env.engine.asr_info = {"backend": "vulkan"}
     env.models._on_progress({"phase": "done", "warning": "partial"})
     assert "partial" in env.flashed and env.engine.log == ["load"]
     env.engine.asr = None
@@ -379,6 +380,64 @@ def test_download_done(env, monkeypatch):
     monkeypatch.setattr(env.models, "start_bench", lambda load_after: True)
     env.models._on_progress({"phase": "done"})
     assert env.engine.log == ["load"]
+
+
+def test_auto_load_silently_refills_gpu(env, monkeypatch):
+    """模型还在、只差显卡加速库：不弹框，后台静默补下，先不按 CPU 加载。"""
+    monkeypatch.setattr(env.models, "bench_wanted", lambda: False)
+    env.settings.asr_backend = "vulkan"
+    env.settings.auto_load_model = True
+    env.state.gpu_needed = True
+    env.models.auto_load()
+    assert env.engine.log == []
+    assert env.models.downloader.running
+    assert env.models.downloader.started == (None, "vulkan", "0.6b")
+    assert any("显卡加速库" in m for m in env.flashed)
+    assert env.ctx.host.asked == []
+
+
+def test_silent_refill_respects_auto_load_off(env, monkeypatch):
+    monkeypatch.setattr(env.models, "bench_wanted", lambda: False)
+    env.settings.asr_backend = "vulkan"
+    env.settings.auto_load_model = False
+    env.state.gpu_needed = True
+    env.models.auto_load()
+    assert env.models.downloader.running
+    env.state.gpu_needed = False
+    env.models._on_progress({"phase": "done"})
+    assert env.engine.log == []                     # 没让自动加载：库备好就停手
+
+
+def test_refill_gpu_skips_when_running_or_no_model(env):
+    env.settings.asr_backend = "vulkan"
+    env.state.gpu_needed = True
+    env.state.present = False
+    assert env.models.refill_gpu() is False
+    env.state.present = True
+    env.models.downloader.running = True
+    assert env.models.refill_gpu() is False
+    env.models.downloader.running = False
+    env.state.gpu_needed = False
+    assert env.models.refill_gpu() is False
+
+
+def test_download_done_reloads_with_gpu(env, monkeypatch):
+    """显卡库刚补下、模型正用 CPU 跑着：重载一次换回显卡，不用重启。"""
+    env.settings.asr_backend = "vulkan"
+    env.engine.asr = object()
+    env.engine.asr_info = {"backend": "cpu"}
+    env.state.restart = True
+    calls: list = []
+    monkeypatch.setattr(env.models, "start_load", lambda **kw: calls.append(kw))
+    env.models._on_progress({"phase": "done"})
+    assert calls == [{"auto": True, "force": True}]
+
+
+def test_silent_refill_failure_flashes(env):
+    env.models._silent = True
+    env.models._on_progress({"phase": "error", "error": "404"})
+    assert any("404" in m for m in env.flashed)
+    assert env.models.view.can_download
 
 
 # ---------------------------------------------------------------- 扬声器通道
