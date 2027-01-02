@@ -48,18 +48,21 @@
    安装包只走后三条。中转按「日期 × 版本号 × 类型（自动检查 / 手动检查 / 安装）」累加计数，
    不记 IP、设备或账户标识；`update_home = "none"` 或 `LCSAY_UPDATE_HOME=none` 关闭中转。
 3. **你点了下载才发生的**：识别模型（ModelScope → hf-mirror → Hugging Face）、图像识别与本地
-   翻译模型（ModelScope）、朗读的本机小模型（ModelScope → hf-mirror → Hugging Face）、断句模型（ModelScope → Hugging Face → hf-mirror）、说话人识别模型（ModelScope → GitHub，经上面的代理）、本地翻译运行时（GitHub，经上面的代理）。其中断句模型和判断多人说话的模型默认开着，第一次用扬声器通道时自动下载，在「扬声器通道」页关掉对应开关就不下、显卡加速库（清华 → 阿里 →
-   腾讯 → 中科大 → PyPI 官方源）、日语注音词典（janome，同显卡加速库的 PyPI 镜像）、VB-CABLE 驱动包（`lcsay.lamacoco.live` 原样转存 → VB-Audio 官网）。
+   翻译模型（ModelScope）、朗读的本机小模型（ModelScope → hf-mirror → Hugging Face）、断句模型（ModelScope → Hugging Face → hf-mirror）、说话人识别模型（ModelScope → GitHub，经上面的代理）、本地翻译运行时（GitHub，经上面的代理）。其中断句模型和判断多人说话的模型默认开着，第一次用扬声器通道时自动下载，在「扬声器通道」页关掉对应开关就不下、日语注音词典（janome，同显卡加速库的 PyPI 镜像）、VB-CABLE 驱动包（`lcsay.lamacoco.live` 原样转存 → VB-Audio 官网）。
    每个文件都钉了大小与 SHA-256，对不上不落盘。VB-CABLE 核对通过后会请求管理员权限打开它自己的安装程序。
 
-4. **匿名使用统计**（默认开启，「关于」页可关）：发到 `lcsay.lamacoco.live`，含随机安装编号、版本、
+4. **显卡加速库的自动补下**（用显卡识别时）：更新换了新版识别引擎、本机还缺当前版本的
+   显卡加速库（约 17 MB，清华 → 阿里 → 腾讯 → 中科大 → PyPI 官方源）时，启动后在后台
+   自动下载，不弹框；下好后在当前进程里直接生效，不用重启。同样钉了大小与 SHA-256。
+
+5. **匿名使用统计**（默认开启，「关于」页可关）：发到 `lcsay.lamacoco.live`，含随机安装编号、版本、
    系统与硬件概况、使用次数、部分设置和崩溃位置，字段见 [docs/TELEMETRY.md](docs/TELEMETRY.md)。
 
-5. **Edge 在线识别**（默认不用；换回本地识别即关闭）：麦克风里说话的部分，以及扬声器通道开着时对方的声音，经 TLS
+6. **Edge 在线识别**（默认不用；换回本地识别即关闭）：麦克风里说话的部分，以及扬声器通道开着时对方的声音，经 TLS
    发给 `speech.platform.bing.com`。
-6. **在线朗读**（默认关）：选 Edge TTS 时把译文发给微软，选 Fish Audio 时发给 Fish Audio，选 DeepSeek 时发给 DeepSeek，选阿里云百炼时发给阿里云。
+7. **在线朗读**（默认关）：选 Edge TTS 时把译文发给微软，选 Fish Audio 时发给 Fish Audio，选 DeepSeek 时发给 DeepSeek，选阿里云百炼时发给阿里云。
 
-只有第 5 条上传音频。
+只有第 6 条上传音频。
 
 **完整性**
 
