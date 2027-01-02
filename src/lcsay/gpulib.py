@@ -4,10 +4,10 @@
 `transcribe-cpp-native` 轮子里，所以直接从 PyPI 镜像取那一个文件，轮子与 DLL
 都钉死大小和 sha256。
 
-加载方式：`transcribe_cpp` 在**首次 import 时**从原生库所在目录一次性注册后端，
-之后补文件进去不会生效。所以在数据目录拼一个完整的运行目录（内置原生库 + 下载
-的 vulkan 库），import 之前用 `TRANSCRIBE_LIBRARY` 指过去。不写安装目录，安装版、
-zip 版、单文件版都一样。本次运行已经 import 过的话，要重启才能用上。
+加载方式：`transcribe_cpp` 在**首次 import 时**从原生库所在目录一次性注册后端。
+所以在数据目录拼一个完整的运行目录（内置原生库 + 下载的 vulkan 库），import 之前
+用 `TRANSCRIBE_LIBRARY` 指过去。不写安装目录，安装版、zip 版、单文件版都一样。
+本次运行已经 import 过的话，由 `activate()` 就地重新注册一次后端，不用重启。
 
 源码运行（pip 装的轮子自带 vulkan 库）时这里什么都不做。
 """
@@ -158,6 +158,40 @@ def prepare() -> None:
             return
         os.environ[ENV_LIBRARY] = os.environ[ENV_OURS] = str(library)
         log.info("原生运行时：%s", library.parent)
+
+
+def activate() -> bool:
+    """显卡加速库刚下好：让当前进程立刻用上 vulkan，不用重启。
+
+    `transcribe_cpp` 只在首次 import 那一刻按原生库目录注册一次后端；这里把内置原生库和
+    刚下好的显卡库凑成运行目录，再调一次它的注册入口。返回 True = 本进程现在能用 vulkan。
+    注册要几秒（读 DLL、枚举显卡），放在工作线程里调，别卡界面。
+    """
+    with _lock:
+        if _user_override() or _bundled_has_dll():
+            return True
+        if not _verified(runtime_dir() / DLL):
+            return False
+        src = bundled_dir()
+        if src is None:
+            return False
+        try:
+            library = _mirror_native(src, runtime_dir())
+        except OSError as exc:
+            log.warning("拼不出显卡运行目录，本次只用内置原生库：%s", exc)
+            return False
+        mod = sys.modules.get("transcribe_cpp")
+        if mod is not None:
+            try:
+                status = mod._lib.transcribe_init_backends(os.fspath(runtime_dir()).encode("utf-8"))
+                if status != 0 or not mod.backend_available("vulkan"):
+                    log.warning("显卡加速库就地注册没成功（status=%s）", status)
+                    return False
+            except Exception as exc:  # noqa: BLE001
+                log.warning("显卡加速库就地注册失败：%s", exc)
+                return False
+        os.environ[ENV_LIBRARY] = os.environ[ENV_OURS] = str(library)
+        return True
 
 
 def _mirror_native(src: Path, dst: Path) -> Path:
