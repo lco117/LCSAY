@@ -576,6 +576,7 @@
  "缺显卡加速库 · 需要 {size}": "Falta la biblioteca de GPU · se necesitan {size}",
  "下载显卡加速库…": "Descargando la biblioteca de GPU…",
  "显卡加速库下载失败：{err}": "Falló la descarga de la biblioteca de GPU: {err}",
+ "正在下载显卡加速库（约 17 MB），下好自动用显卡识别": "Descargando la biblioteca de GPU (unos 17 MB); al terminar se usará automáticamente el reconocimiento por GPU",
  "下载完成": "Descarga completada",
  "找不到麦克风「{name}」，这次用系统默认设备": "No se encontró el micrófono «{name}»; esta vez se usa el predeterminado",
  "默认播放设备变了，扬声器通道已切到：{name}": "Cambió el dispositivo de reproducción; el canal de altavoz usa ahora: {name}",

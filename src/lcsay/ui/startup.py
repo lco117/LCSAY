@@ -120,15 +120,18 @@ class StartupController(QObject):
         size = self.ctx.settings.asr_model
         status = model_status(self.ctx.settings.asr_backend, size)
         present = status["present"]
-        if present and not gpulib.needed(self.ctx.settings.asr_backend):
+        if present:
+            # 模型在，只差新版显卡加速库：后台静默补下（不弹框），用的时候自己就切到显卡
+            if gpulib.needed(self.ctx.settings.asr_backend):
+                models.refill_gpu()
             return
         self._asking_model = True
-        if not present:                         # 留一条线索：下次再有人说「明明有模型」时查得到
-            from ..models import _hf_hub_dirs, qwen3_target
+        # 留一条线索：下次再有人说「明明有模型」时查得到
+        from ..models import _hf_hub_dirs, qwen3_target
 
-            log.info("没找到识别模型（后端 %s）：数据目录 %s；HF 缓存找过 %s；用户目录 %s",
-                     self.ctx.settings.asr_backend, qwen3_target(size),
-                     [str(p) for p in _hf_hub_dirs()], Path.home())
+        log.info("没找到识别模型（后端 %s）：数据目录 %s；HF 缓存找过 %s；用户目录 %s",
+                 self.ctx.settings.asr_backend, qwen3_target(size),
+                 [str(p) for p in _hf_hub_dirs()], Path.home())
 
         def after(ok: object) -> None:
             self._asking_model = False
@@ -139,10 +142,7 @@ class StartupController(QObject):
             combo = getattr(self.window.pages[index], "mirror_combo", None)
             models.start_download(combo.currentData() if combo is not None else None)
 
-        if present:
-            title = "需要下载显卡加速库"
-            body = "用显卡识别（vulkan）还需要下载约 17 MB 的加速库；不下载的话暂时用 CPU 识别。\n也可以稍后到「语音识别」页点『下载模型』。"  # noqa: E501
-        elif sensevoice:
+        if sensevoice:
             title = "需要下载识别模型"
             body = "SenseVoice 模型约 231 MiB（支持断点续传），只用 CPU，不占显卡。\n下载完就能开始说话，也可以稍后到「语音识别」页点『下载模型』。"  # noqa: E501
         elif size == "cohere-nano":

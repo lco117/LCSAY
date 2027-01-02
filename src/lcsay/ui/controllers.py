@@ -69,6 +69,7 @@ class ModelController(QObject):
         self._cancelled = False
         self._resume_speaker = False            # 重载前扬声器通道开着，加载完接上
         self._reload_pending = False            # 加载途中改了后端
+        self._silent = False                    # 后台静默补下显卡加速库（不弹框）
         self.bench_text = ""                    # 识别页「测试哪个快」旁边那句
         self._dl_bytes: int | None = None
         self._dl_idle = 0.0
@@ -384,8 +385,25 @@ class ModelController(QObject):
         if payload.get("load") or reload:
             self.start_load(auto=True, force=True)
 
+    def refill_gpu(self) -> bool:
+        """模型还在、只差显卡加速库（从旧版升上来会这样）：后台静默补下，不弹框。
+
+        下好后 `_on_progress` 会把后端就地切回显卡；开始下载返回 True。
+        """
+        s = self.ctx.settings
+        if not gpulib.needed(s.asr_backend) or not self._status()["present"]:
+            return False
+        if self.downloader.running:
+            return False
+        self._silent = True
+        self.ctx.flash(tr("正在下载显卡加速库（约 17 MB），下好自动用显卡识别"))
+        self.start_download(None)
+        return True
+
     def auto_load(self) -> None:
         """启动就加载：省掉第一次按热键时的等待。"""
+        if self.refill_gpu():
+            return
         if self.bench_wanted() and self.start_bench(self.ctx.settings.auto_load_model):
             return
         engine = self.ctx.engine
@@ -554,14 +572,20 @@ class ModelController(QObject):
         if phase == "done":
             self._timer.stop()
             self._cancelled = False
+            silent, self._silent = self._silent, False
             self.refresh()
             warning = str(payload.get("warning") or "")
             self.ctx.flash(warning or "下载完成")
             engine = self.ctx.engine
             if engine is not None and engine.asr is not None:
-                if self.ctx.settings.asr_backend == "vulkan" and gpulib.restart_required():
-                    self.ctx.flash(tr(GPU_RESTART_HINT))
+                if (self.ctx.settings.asr_backend == "vulkan"
+                        and str(engine.asr_info.get("backend") or "") != "vulkan"
+                        and gpulib.restart_required()):
+                    # 显卡库刚补下：重载一次，引擎在后台线程里就地注册 vulkan，不用重启
+                    self.start_load(auto=True, force=True)
                 return
+            if silent and not self.ctx.settings.auto_load_model:
+                return                          # 静默补的库：没让自动加载就先不加载
             # 刚点完下载就去加载：这是他明确表达过的「我现在要用」
             if self.bench_wanted() and self.start_bench(load_after=True):
                 return
@@ -569,9 +593,12 @@ class ModelController(QObject):
         elif phase in ("error", "canceled"):
             self._timer.stop()
             self._cancelled = False
+            silent, self._silent = self._silent, False
             v.busy, v.percent, v.can_download, v.can_cancel = False, 0.0, True, False
             if phase == "error":
                 v.hint = tr("下载失败：{err}", err=payload.get("error", ""))
+                if silent:
+                    self.ctx.flash(v.hint)      # 没弹过框，失败了要说一声
             else:
                 v.hint = str(payload.get("message") or tr("已中断（下次会从断点继续）"))
             self._emit()

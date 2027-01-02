@@ -70,6 +70,8 @@ class ModelMixin(EngineBase):
         path = qwen3_path(self.settings().asr_model)
         if path is None:
             raise EngineError("找不到 Qwen3-ASR 模型，请先在「语音识别」页下载")
+        if gpulib.restart_required():
+            gpulib.activate()                  # 显卡库刚补下：就地注册 vulkan，不用重启
         usable, _note = gpulib.effective_backend("vulkan")
         backends = ("vulkan", "cpu") if usable == "vulkan" else ("cpu",)
         with self._loader_lock:
@@ -96,6 +98,8 @@ class ModelMixin(EngineBase):
         t0 = time.time()
         # 热词表在**加载时**就带上：启动即生效，不用等用户去热词页点一下
         hotwords = parse_hotwords(s.hotwords) if s.hotword_enabled else []
+        if s.asr_backend == "vulkan" and gpulib.restart_required():
+            gpulib.activate()                  # 显卡库刚补下：就地注册 vulkan，不用重启
         backend, note = gpulib.effective_backend(s.asr_backend)
         if note:
             log.warning("本次用 cpu 识别（显卡加速库 %s）", note)
